@@ -20,86 +20,56 @@
 <h2 class="h6">Saved {{ current.created_at }}</h2>
 <div class="card card-body mb-3"><div>{{ current.body_html|safe }}</div>{% if current.image %}<p class="small mb-0">Image attached</p>{% endif %}</div>
 
-<form method="get" action="{% url 'pg_whatsapp_management' %}" class="row g-2 align-items-end mb-3">
-  <input type="hidden" name="pg" value="{{ pg.id }}">
-  <input type="hidden" name="tab" value="custom">
-  <div class="col-12 col-sm-4 col-lg-3">
-    <label class="form-label" for="customSort">Sort recipients</label>
-    <select class="form-select" id="customSort" name="sort" onchange="this.form.submit()">
-      <option value="room" {% if sort_by == 'room' %}selected{% endif %}>Room number</option>
-      <option value="name" {% if sort_by == 'name' %}selected{% endif %}>Name (A to Z)</option>
+<div class="row g-2 align-items-end mb-3">
+  <div class="col-6 col-md-4 col-xl-3">
+    <label class="form-label small mb-1" for="customSort">Sort recipients</label>
+    <select class="form-select form-select-sm" id="customSort">
+      <option value="joining_date_desc" {% if sort_by == 'joining_date_desc' %}selected{% endif %}>Joining Date (Newest)</option>
+      <option value="joining_date_asc" {% if sort_by == 'joining_date_asc' %}selected{% endif %}>Joining Date (Oldest)</option>
+      <option value="name_asc" {% if sort_by == 'name_asc' %}selected{% endif %}>Name (A-Z)</option>
+      <option value="name_desc" {% if sort_by == 'name_desc' %}selected{% endif %}>Name (Z-A)</option>
+      <option value="room_asc" {% if sort_by == 'room_asc' %}selected{% endif %}>Room (Ascending)</option>
     </select>
   </div>
-  <div class="col-12 col-sm-4 col-lg-3">
-    <label class="form-label" for="customSendStatus">Send status</label>
-    <select class="form-select" id="customSendStatus" name="send_status" onchange="this.form.submit()">
+  <div class="col-6 col-md-4 col-xl-2">
+    <label class="form-label small mb-1" for="customSendStatus">Send status</label>
+    <select class="form-select form-select-sm" id="customSendStatus">
       <option value="all" {% if send_status == 'all' %}selected{% endif %}>All recipients</option>
       <option value="unsent" {% if send_status == 'unsent' %}selected{% endif %}>Unsent</option>
       <option value="sent" {% if send_status == 'sent' %}selected{% endif %}>Already sent</option>
     </select>
   </div>
-  <div class="col-12 col-sm-4 col-lg-2">
-    <label class="form-label" for="customPerPage">Per page</label>
-    <select class="form-select" id="customPerPage" name="per_page" onchange="this.form.submit()">
+  <div class="col-6 col-md-4 col-xl-2">
+    <label class="form-label small mb-1" for="customBookingStatus">Booking status</label>
+    <select class="form-select form-select-sm" id="customBookingStatus">
+      <option value="active" {% if booking_status == 'active' %}selected{% endif %}>Active Only</option>
+      <option value="all" {% if booking_status == 'all' %}selected{% endif %}>All Bookings</option>
+    </select>
+  </div>
+  <div class="col-6 col-md-4 col-xl-1">
+    <label class="form-label small mb-1" for="customPerPage">Per page</label>
+    <select class="form-select form-select-sm" id="customPerPage">
       <option value="10" {% if per_page == 10 %}selected{% endif %}>10</option>
       <option value="25" {% if per_page == 25 %}selected{% endif %}>25</option>
       <option value="50" {% if per_page == 50 %}selected{% endif %}>50</option>
       <option value="100" {% if per_page == 100 %}selected{% endif %}>100</option>
     </select>
   </div>
-</form>
-
-{% if rows_page.paginator.count %}
-<p class="small text-secondary">Showing {{ rows_page.start_index }}–{{ rows_page.end_index }} of {{ rows_page.paginator.count }} recipients</p>
-{% endif %}
-{% for row in rows %}
-<div class="card card-body mb-2">
-  <div class="d-flex gap-3 align-items-center flex-wrap">
-    <strong>{{ row.name }}</strong>
-    <span>Room {{ row.booking.room.room_no|default:'—' }} · {{ row.phone }}</span>
-    <span class="{% if row.count %}text-success{% else %}text-secondary{% endif %}" aria-label="{% if row.count %}Sent {{ row.count }} times{% else %}Unsent{% endif %}">
-      {% if row.count == 1 %}✓{% elif row.count > 1 %}✓✓{% else %}Unsent{% endif %}{% if row.count %} ({{ row.count }}){% endif %}
-    </span>
-    {% if row.phone %}
-      {% if cloud_enabled %}
-      <form method="post">{% csrf_token %}
-        <input type="hidden" name="message_id" value="{{ current.id }}">
-        <input type="hidden" name="booking_id" value="{{ row.booking.id }}">
-        <button class="btn btn-success btn-sm" name="action" value="send">Send Custom Message</button>
-      </form>
-      {% elif not current.image %}
-      <form method="post" class="custom-manual-send-form" data-whatsapp-url="{{ row.url }}">{% csrf_token %}
-        <input type="hidden" name="message_id" value="{{ current.id }}">
-        <input type="hidden" name="booking_id" value="{{ row.booking.id }}">
-        <button class="btn btn-success btn-sm" name="action" value="manual">Send Custom Message</button>
-      </form>
-      {% else %}
-      <span>Enable WhatsApp Cloud API to send this image.</span>
-      {% endif %}
-    {% endif %}
+  <div class="col-12 col-md-8 col-xl-4">
+    <label class="form-label small mb-1" for="customSearch">Search</label>
+    <input type="search" class="form-control form-control-sm" id="customSearch" placeholder="Name, email, room, phone..." value="{{ search_query }}">
   </div>
 </div>
-{% empty %}
-<p>No recipients match these filters.</p>
-{% endfor %}
-
-{% if rows_page.paginator.num_pages > 1 %}
-<nav aria-label="Custom message recipients pages">
-  <ul class="pagination pagination-sm justify-content-center">
-    <li class="page-item{% if not rows_page.has_previous %} disabled{% endif %}">
-      {% if rows_page.has_previous %}
-      <a class="page-link" href="?pg={{ pg.id }}&tab=custom&sort={{ sort_by }}&send_status={{ send_status }}&per_page={{ per_page }}&page={{ rows_page.previous_page_number }}">Previous</a>
-      {% else %}<span class="page-link">Previous</span>{% endif %}
-    </li>
-    <li class="page-item disabled"><span class="page-link">Page {{ rows_page.number }} of {{ rows_page.paginator.num_pages }}</span></li>
-    <li class="page-item{% if not rows_page.has_next %} disabled{% endif %}">
-      {% if rows_page.has_next %}
-      <a class="page-link" href="?pg={{ pg.id }}&tab=custom&sort={{ sort_by }}&send_status={{ send_status }}&per_page={{ per_page }}&page={{ rows_page.next_page_number }}">Next</a>
-      {% else %}<span class="page-link">Next</span>{% endif %}
-    </li>
-  </ul>
+<p class="small text-secondary" id="customRecipientSummary" aria-live="polite"></p>
+<div id="customRecipientList" class="d-grid gap-2"
+     data-cloud-enabled="{{ cloud_enabled|yesno:'true,false' }}"
+     data-has-image="{{ current.image|yesno:'true,false' }}"
+     data-message-id="{{ current.id }}"></div>
+<div id="customNoRecipients" class="text-center text-secondary py-4 d-none">No recipients found matching your filters.</div>
+<nav id="customPagination" aria-label="Custom message recipients pages">
+  <ul class="pagination pagination-sm justify-content-center"></ul>
 </nav>
-{% endif %}
+{{ recipients|json_script:'customRecipientsData' }}
 {% endif %}
 {{ editor_html|json_script:'editorContent' }}
 <script>
@@ -111,12 +81,174 @@ document.querySelectorAll('[data-command]').forEach(button => {
   button.addEventListener('click', () => { editor.focus(); document.execCommand(button.dataset.command, false, null); });
 });
 document.getElementById('customMessageForm').addEventListener('submit', () => { document.getElementById('id_body_html').value = editor.innerHTML; });
-document.querySelectorAll('.custom-manual-send-form').forEach(form => {
-  form.addEventListener('submit', () => {
+const recipientDataElement = document.getElementById('customRecipientsData');
+if (recipientDataElement) {
+  const recipients = JSON.parse(recipientDataElement.textContent);
+  const recipientList = document.getElementById('customRecipientList');
+  const noRecipients = document.getElementById('customNoRecipients');
+  const pagination = document.getElementById('customPagination');
+  const paginationList = pagination.querySelector('ul');
+  const summary = document.getElementById('customRecipientSummary');
+  const sortBy = document.getElementById('customSort');
+  const sendStatus = document.getElementById('customSendStatus');
+  const bookingStatus = document.getElementById('customBookingStatus');
+  const perPage = document.getElementById('customPerPage');
+  const search = document.getElementById('customSearch');
+  const cloudEnabled = recipientList.dataset.cloudEnabled === 'true';
+  const hasImage = recipientList.dataset.hasImage === 'true';
+  const messageId = recipientList.dataset.messageId;
+  let currentPage = Math.max(1, Number(new URLSearchParams(location.search).get('page')) || 1);
+
+  function escapeHtml(value) {
+    const element = document.createElement('span');
+    element.textContent = value ?? '';
+    return element.innerHTML;
+  }
+
+  function updateUrl() {
+    const params = new URLSearchParams(location.search);
+    params.set('pg', '{{ pg.id }}');
+    params.set('tab', 'custom');
+    params.set('sort', sortBy.value);
+    params.set('send_status', sendStatus.value);
+    params.set('booking_status', bookingStatus.value);
+    params.set('per_page', perPage.value);
+    params.set('page', currentPage);
+    if (search.value.trim()) params.set('search', search.value.trim());
+    else params.delete('search');
+    history.replaceState(null, '', `${location.pathname}?${params.toString()}`);
+  }
+
+  function renderPagination(pageCount) {
+    paginationList.innerHTML = '';
+    pagination.classList.toggle('d-none', pageCount <= 1);
+    if (pageCount <= 1) return;
+
+    const previous = Math.max(1, currentPage - 1);
+    const next = Math.min(pageCount, currentPage + 1);
+    paginationList.innerHTML = `
+      <li class="page-item${currentPage === 1 ? ' disabled' : ''}">
+        <button class="page-link" type="button" data-page="${previous}" ${currentPage === 1 ? 'disabled' : ''}>Previous</button>
+      </li>
+      <li class="page-item disabled"><span class="page-link">Page ${currentPage} of ${pageCount}</span></li>
+      <li class="page-item${currentPage === pageCount ? ' disabled' : ''}">
+        <button class="page-link" type="button" data-page="${next}" ${currentPage === pageCount ? 'disabled' : ''}>Next</button>
+      </li>`;
+  }
+
+  function renderRecipients() {
+    const searchTerm = search.value.trim().toLocaleLowerCase();
+    const filtered = recipients.filter(recipient => {
+      if (sendStatus.value === 'sent' && !recipient.count) return false;
+      if (sendStatus.value === 'unsent' && recipient.count) return false;
+      if (bookingStatus.value === 'active' && !recipient.is_active) return false;
+      if (!searchTerm) return true;
+      return [
+        recipient.name,
+        recipient.email,
+        recipient.room_no,
+        recipient.bed_no,
+        recipient.phone,
+      ].some(value => String(value ?? '').toLocaleLowerCase().includes(searchTerm));
+    });
+
+    filtered.sort((a, b) => {
+      switch (sortBy.value) {
+        case 'joining_date_desc':
+          return (b.joining_date || '').localeCompare(a.joining_date || '');
+        case 'joining_date_asc':
+          return (a.joining_date || '').localeCompare(b.joining_date || '');
+        case 'name_asc':
+          return a.name.localeCompare(b.name, undefined, {sensitivity: 'base', numeric: true});
+        case 'name_desc':
+          return b.name.localeCompare(a.name, undefined, {sensitivity: 'base', numeric: true});
+        case 'room_asc':
+        default:
+          return a.room_no.localeCompare(b.room_no, undefined, {numeric: true, sensitivity: 'base'})
+            || a.name.localeCompare(b.name, undefined, {sensitivity: 'base', numeric: true});
+      }
+    });
+
+    const pageSize = Number(perPage.value);
+    const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+    currentPage = Math.min(currentPage, pageCount);
+    const pageRecipients = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+    noRecipients.classList.toggle('d-none', filtered.length > 0);
+    summary.textContent = filtered.length
+      ? `Showing ${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, filtered.length)} of ${filtered.length} recipients`
+      : 'Showing 0 recipients';
+
+    recipientList.innerHTML = pageRecipients.map(recipient => {
+      const sentLabel = recipient.count
+        ? `<span class="text-success" aria-label="Sent ${recipient.count} times">${recipient.count === 1 ? '✓' : '✓✓'} (${recipient.count})</span>`
+        : '<span class="text-secondary" aria-label="Unsent">Unsent</span>';
+      let sendAction = '';
+      if (!recipient.phone) {
+        sendAction = '<span class="text-secondary small"><i class="bi bi-exclamation-circle"></i> No number</span>';
+      } else if (cloudEnabled) {
+        sendAction = `<form method="post" class="custom-recipient-action d-grid d-sm-block">{% csrf_token %}
+          <input type="hidden" name="message_id" value="${escapeHtml(messageId)}">
+          <input type="hidden" name="booking_id" value="${escapeHtml(recipient.id)}">
+          <button class="btn btn-success btn-sm" name="action" value="send">Send Custom Message</button>
+        </form>`;
+      } else if (!hasImage) {
+        sendAction = `<form method="post" class="custom-recipient-action custom-manual-send-form d-grid d-sm-block" data-whatsapp-url="${escapeHtml(recipient.url)}">{% csrf_token %}
+          <input type="hidden" name="message_id" value="${escapeHtml(messageId)}">
+          <input type="hidden" name="booking_id" value="${escapeHtml(recipient.id)}">
+          <button class="btn btn-success btn-sm" name="action" value="manual">Send Custom Message</button>
+        </form>`;
+      } else {
+        sendAction = '<span>Enable WhatsApp Cloud API to send this image.</span>';
+      }
+      const bookingBadge = recipient.is_active
+        ? ''
+        : '<span class="badge bg-secondary-subtle text-secondary">Completed</span>';
+      return `<div class="card card-body custom-recipient-card">
+        <div class="d-flex flex-column flex-sm-row gap-2 gap-sm-3 align-items-stretch align-items-sm-center">
+          <div class="me-sm-auto text-break">
+            <strong>${escapeHtml(recipient.name)}</strong>
+            <div class="small text-secondary">${escapeHtml(recipient.email)}</div>
+            <div class="small">Room ${escapeHtml(recipient.room_no)} · Bed ${escapeHtml(recipient.bed_no)} · ${escapeHtml(recipient.phone)}</div>
+            ${recipient.joining_date ? `<div class="small text-muted">Joined: ${escapeHtml(recipient.joining_date)}</div>` : ''}
+          </div>
+          <div class="d-flex flex-wrap gap-2 align-items-center">
+            ${bookingBadge}
+            ${sentLabel}
+          </div>
+          ${sendAction}
+        </div>
+      </div>`;
+    }).join('');
+
+    renderPagination(pageCount);
+    updateUrl();
+  }
+
+  [sortBy, sendStatus, bookingStatus, perPage].forEach(control => {
+    control.addEventListener('change', () => {
+      currentPage = 1;
+      renderRecipients();
+    });
+  });
+  search.addEventListener('input', () => {
+    currentPage = 1;
+    renderRecipients();
+  });
+  paginationList.addEventListener('click', event => {
+    const button = event.target.closest('button[data-page]');
+    if (!button || button.disabled) return;
+    currentPage = Number(button.dataset.page);
+    renderRecipients();
+  });
+  recipientList.addEventListener('submit', event => {
+    const form = event.target.closest('.custom-manual-send-form');
+    if (!form) return;
     window.open(form.dataset.whatsappUrl, '_blank', 'noopener');
     const button = form.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
   });
-});
+
+  renderRecipients();
+}
 </script>
 {% endblock %}

@@ -5,11 +5,10 @@ from urllib.parse import urlencode
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.paginator import Paginator
-from django.db.models import CharField, Count, Exists, OuterRef, Value
-from django.db.models.functions import Coalesce, Concat, Lower, NullIf, Trim
+from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 
 from bookings.models import Booking
 from .models import CustomWhatsAppMessage, CustomWhatsAppSend
@@ -69,18 +68,22 @@ def custom_context(request, pg):
     current = CustomWhatsAppMessage.objects.filter(pg=pg).first()
     form = MessageForm(initial={'body_html': current.body_html if current else ''})
     cloud_enabled = bool(cloud_config_for(pg, 'whatsapp_messages'))
-    sort_by = request.GET.get('sort', 'room')
-    if sort_by not in ('room', 'name'):
-        sort_by = 'room'
+    sort_by = request.GET.get('sort', 'room_asc')
+    if sort_by not in ('joining_date_desc', 'joining_date_asc', 'name_asc', 'name_desc', 'room_asc'):
+        sort_by = 'room_asc'
     send_status = request.GET.get('send_status', 'all')
     if send_status not in ('all', 'unsent', 'sent'):
         send_status = 'all'
+    booking_status = request.GET.get('booking_status', 'active')
+    if booking_status not in ('active', 'all'):
+        booking_status = 'all'
     try:
         per_page = int(request.GET.get('per_page', 25))
     except (TypeError, ValueError):
         per_page = 25
     if per_page not in (10, 25, 50, 100):
         per_page = 25
+    search_query = request.GET.get('search', '')
 
     if request.method == 'POST':
         if request.POST.get('action') == 'save':
@@ -123,53 +126,33 @@ def custom_context(request, pg):
             query['tab'] = 'custom'
             return redirect(f'{reverse("pg_whatsapp_management")}?{query.urlencode()}')
 
-    rows = []
-    rows_page = None
+    recipients = []
     if current:
-        sends = CustomWhatsAppSend.objects.filter(message=current, booking_id=OuterRef('pk'))
         bookings = Booking.objects.filter(
             pg=pg,
             status__in=[Booking.APPROVED, Booking.COMPLETED],
-        ).select_related('application', 'user', 'room').annotate(
-            has_custom_message_sent=Exists(sends),
-            sort_name=Lower(Coalesce(
-                NullIf('application__name', Value('')),
-                NullIf(
-                    Trim(Concat(
-                        'user__first_name',
-                        Value(' '),
-                        'user__last_name',
-                        output_field=CharField(),
-                    )),
-                    Value(''),
-                ),
-                'user__username',
-            )),
-        )
-        if send_status == 'sent':
-            bookings = bookings.filter(has_custom_message_sent=True)
-        elif send_status == 'unsent':
-            bookings = bookings.filter(has_custom_message_sent=False)
-
-        if sort_by == 'name':
-            bookings = bookings.order_by('sort_name', 'room__room_no', 'pk')
-        else:
-            bookings = bookings.order_by('room__room_no', 'sort_name', 'pk')
-
-        rows_page = Paginator(bookings, per_page).get_page(request.GET.get('page'))
-        page_bookings = list(rows_page.object_list)
+        ).select_related('application', 'user', 'room')
+        all_bookings = list(bookings)
         counts = dict(
             CustomWhatsAppSend.objects.filter(
                 message=current,
-                booking_id__in=[booking.pk for booking in page_bookings],
+                booking_id__in=[booking.pk for booking in all_bookings],
             ).values('booking_id').annotate(total=Count('pk')).values_list('booking_id', 'total')
         )
-        for booking in page_bookings:
+        for booking in all_bookings:
             app = getattr(booking, 'application', None)
             phone = normalize_phone((app.whatsapp_number or app.phone) if app else '')
-            rows.append({
-                'booking': booking,
+            recipients.append({
+                'id': booking.pk,
                 'name': (app.name if app and app.name else booking.user.get_full_name()) or booking.user.username,
+                'email': booking.user.email,
+                'room_no': booking.room.room_no if booking.room else '—',
+                'bed_no': booking.share_no or '—',
+                'joining_date': booking.joining_date.isoformat() if booking.joining_date else '',
+                'is_active': (
+                    booking.status == Booking.APPROVED
+                    and (not booking.leaving_date or booking.leaving_date >= timezone.localdate())
+                ),
                 'phone': phone,
                 'count': counts.get(booking.pk, 0),
                 'url': 'https://wa.me/' + phone + '?' + urlencode({'text': current.text}),
@@ -182,10 +165,11 @@ def custom_context(request, pg):
         'editor_html': ''.join(editor_parser.html),
         'form': form,
         'current': current,
-        'rows': rows,
-        'rows_page': rows_page,
+        'recipients': recipients,
         'sort_by': sort_by,
         'send_status': send_status,
+        'booking_status': booking_status,
         'per_page': per_page,
+        'search_query': search_query,
         'cloud_enabled': cloud_enabled,
     })
