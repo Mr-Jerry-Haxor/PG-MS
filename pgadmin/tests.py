@@ -10,7 +10,15 @@ from django.utils import timezone
 
 from bookings.models import Booking, ResidentApplication, Room, RoomShareStatus
 from core.models import Notification
-from .models import PG, PGAdmin, WhatsAppCloudConfig, WhatsAppConversation, WhatsAppMessage
+from .models import (
+    CustomWhatsAppMessage,
+    CustomWhatsAppSend,
+    PG,
+    PGAdmin,
+    WhatsAppCloudConfig,
+    WhatsAppConversation,
+    WhatsAppMessage,
+)
 from .whatsapp_cloud import WhatsAppCloudError, process_webhook_payload, send_cloud_message
 from .whatsapp_crypto import encrypt_secret
 
@@ -355,3 +363,124 @@ class CustomImagePayloadTests(TestCase):
         self.assertEqual(payload['to'], '919876543210')
         self.assertEqual(payload['image'], {'id':'uploaded-image-id', 'caption':'Caption'})
         self.assertEqual(payload['type'], 'image')
+
+
+class CustomWhatsAppRecipientListTests(TestCase):
+    def setUp(self):
+        self.admin = get_user_model().objects.create_user(
+            username='custom-admin', email='custom-admin@example.com', password='x'
+        )
+        self.pg = PG.objects.create(name='Custom Message PG', address='Test')
+        PGAdmin.objects.create(user=self.admin, pg=self.pg)
+        self.message = CustomWhatsAppMessage.objects.create(
+            pg=self.pg, body_html='<p>Message</p>', text='Message'
+        )
+        self.client.force_login(self.admin)
+
+    def add_recipient(self, index, room_no=None):
+        tenant = get_user_model().objects.create_user(
+            username=f'tenant-{index:03}',
+            email=f'tenant-{index:03}@example.com',
+            first_name=f'Tenant {index:03}',
+        )
+        room = Room.objects.create(
+            pg=self.pg,
+            room_no=room_no or f'{index:03}',
+            total_shares=1,
+        )
+        booking = Booking.objects.create(
+            user=tenant,
+            pg=self.pg,
+            room=room,
+            share_no=1,
+            status=Booking.APPROVED,
+        )
+        ResidentApplication.objects.create(
+            booking=booking,
+            user=tenant,
+            pg=self.pg,
+            name=f'Tenant {index:03}',
+            phone=f'91900000{index:04}',
+        )
+        return booking
+
+    def get_custom_page(self, **params):
+        query = {'pg': self.pg.pk, 'tab': 'custom', **params}
+        return self.client.get(reverse('pg_whatsapp_management'), query)
+
+    def test_default_page_size_and_pagination(self):
+        for index in range(1, 27):
+            self.add_recipient(index)
+
+        first_page = self.get_custom_page()
+        self.assertEqual(first_page.status_code, 200)
+        self.assertEqual(first_page.context['per_page'], 25)
+        self.assertEqual(first_page.context['rows_page'].paginator.count, 26)
+        self.assertEqual(len(first_page.context['rows']), 25)
+
+        second_page = self.get_custom_page(page=2)
+        self.assertEqual(len(second_page.context['rows']), 1)
+
+    def test_name_sort_and_page_size_are_applied(self):
+        self.add_recipient(2, room_no='1')
+        self.add_recipient(1, room_no='2')
+
+        room_sorted = self.get_custom_page(per_page=10)
+        self.assertEqual(
+            [row['name'] for row in room_sorted.context['rows']],
+            ['Tenant 002', 'Tenant 001'],
+        )
+
+        response = self.get_custom_page(sort='name', per_page=10)
+
+        self.assertEqual(response.context['sort_by'], 'name')
+        self.assertEqual(response.context['per_page'], 10)
+        self.assertEqual(
+            [row['name'] for row in response.context['rows']],
+            ['Tenant 001', 'Tenant 002'],
+        )
+
+    def test_sent_and_unsent_filters(self):
+        sent_booking = self.add_recipient(1)
+        unsent_booking = self.add_recipient(2)
+        CustomWhatsAppSend.objects.create(
+            message=self.message,
+            booking=sent_booking,
+            by_user=self.admin,
+            method='manual',
+        )
+
+        sent = self.get_custom_page(send_status='sent')
+        unsent = self.get_custom_page(send_status='unsent')
+
+        self.assertEqual([row['booking'].pk for row in sent.context['rows']], [sent_booking.pk])
+        self.assertEqual([row['booking'].pk for row in unsent.context['rows']], [unsent_booking.pk])
+
+    def test_manual_send_opens_composer_and_records_only_once(self):
+        booking = self.add_recipient(1)
+        query = '?pg={}&tab=custom&sort=name&send_status=unsent&per_page=10'.format(self.pg.pk)
+        url = reverse('pg_whatsapp_management') + query
+        response = self.client.get(url)
+
+        self.assertContains(response, 'Send Custom Message')
+        self.assertContains(response, 'custom-manual-send-form')
+        self.assertContains(response, f'action="{reverse("pg_whatsapp_management")}"')
+        self.assertContains(response, 'onchange="this.form.submit()"')
+        self.assertNotContains(response, '>Apply</button>')
+        self.assertNotContains(response, 'Open Custom Message')
+        self.assertNotContains(response, 'Confirm I Sent It')
+
+        payload = {'action': 'manual', 'message_id': self.message.pk, 'booking_id': booking.pk}
+        first_post = self.client.post(url, payload)
+        self.client.post(url, payload)
+        self.assertIn('sort=name', first_post['Location'])
+        self.assertIn('send_status=unsent', first_post['Location'])
+
+        self.assertEqual(
+            CustomWhatsAppSend.objects.filter(
+                message=self.message,
+                booking=booking,
+                method='manual',
+            ).count(),
+            1,
+        )

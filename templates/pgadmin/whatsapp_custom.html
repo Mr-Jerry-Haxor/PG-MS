@@ -16,11 +16,91 @@
 <p class="small text-secondary">Images use the configured WhatsApp Cloud API. Each save creates a new message version. Ticks count successful sends, not delivery or read receipts.</p>
 <button class="btn btn-primary mt-3">Save Custom Message</button>
 </form>
-{% if current %}<h2 class="h6">Saved {{ current.created_at }}</h2><div class="card card-body mb-3"><div>{{ current.body_html|safe }}</div>{% if current.image %}<p class="small">Image attached</p>{% endif %}</div>
-{% for row in rows %}<div class="card card-body mb-2"><div class="d-flex gap-3 align-items-center flex-wrap"><strong>{{ row.name }}</strong><span>Room {{ row.booking.room.room_no|default:'—' }} · {{ row.phone }}</span><span class="text-success" aria-label="Sent {{ row.count }} times">{% if row.count == 1 %}✓{% elif row.count > 1 %}✓✓{% else %}Unsent{% endif %} ({{ row.count }})</span>
-{% if row.phone %}{% if cloud_enabled %}<form method="post">{% csrf_token %}<input type="hidden" name="message_id" value="{{ current.id }}"><input type="hidden" name="booking_id" value="{{ row.booking.id }}"><button class="btn btn-success btn-sm" name="action" value="send">Send Custom Message</button></form>
-{% elif not current.image %}<a class="btn btn-success btn-sm" href="{{ row.url }}" target="_blank" rel="noopener">Open Custom Message</a><form method="post">{% csrf_token %}<input type="hidden" name="message_id" value="{{ current.id }}"><input type="hidden" name="booking_id" value="{{ row.booking.id }}"><button class="btn btn-outline-success btn-sm" name="action" value="manual">Confirm I Sent It</button></form>
-{% else %}<span>Enable WhatsApp Cloud API to send this image.</span>{% endif %}{% endif %}</div></div>{% empty %}<p>No tenants found.</p>{% endfor %}{% endif %}
+{% if current %}
+<h2 class="h6">Saved {{ current.created_at }}</h2>
+<div class="card card-body mb-3"><div>{{ current.body_html|safe }}</div>{% if current.image %}<p class="small mb-0">Image attached</p>{% endif %}</div>
+
+<form method="get" action="{% url 'pg_whatsapp_management' %}" class="row g-2 align-items-end mb-3">
+  <input type="hidden" name="pg" value="{{ pg.id }}">
+  <input type="hidden" name="tab" value="custom">
+  <div class="col-12 col-sm-4 col-lg-3">
+    <label class="form-label" for="customSort">Sort recipients</label>
+    <select class="form-select" id="customSort" name="sort" onchange="this.form.submit()">
+      <option value="room" {% if sort_by == 'room' %}selected{% endif %}>Room number</option>
+      <option value="name" {% if sort_by == 'name' %}selected{% endif %}>Name (A to Z)</option>
+    </select>
+  </div>
+  <div class="col-12 col-sm-4 col-lg-3">
+    <label class="form-label" for="customSendStatus">Send status</label>
+    <select class="form-select" id="customSendStatus" name="send_status" onchange="this.form.submit()">
+      <option value="all" {% if send_status == 'all' %}selected{% endif %}>All recipients</option>
+      <option value="unsent" {% if send_status == 'unsent' %}selected{% endif %}>Unsent</option>
+      <option value="sent" {% if send_status == 'sent' %}selected{% endif %}>Already sent</option>
+    </select>
+  </div>
+  <div class="col-12 col-sm-4 col-lg-2">
+    <label class="form-label" for="customPerPage">Per page</label>
+    <select class="form-select" id="customPerPage" name="per_page" onchange="this.form.submit()">
+      <option value="10" {% if per_page == 10 %}selected{% endif %}>10</option>
+      <option value="25" {% if per_page == 25 %}selected{% endif %}>25</option>
+      <option value="50" {% if per_page == 50 %}selected{% endif %}>50</option>
+      <option value="100" {% if per_page == 100 %}selected{% endif %}>100</option>
+    </select>
+  </div>
+</form>
+
+{% if rows_page.paginator.count %}
+<p class="small text-secondary">Showing {{ rows_page.start_index }}–{{ rows_page.end_index }} of {{ rows_page.paginator.count }} recipients</p>
+{% endif %}
+{% for row in rows %}
+<div class="card card-body mb-2">
+  <div class="d-flex gap-3 align-items-center flex-wrap">
+    <strong>{{ row.name }}</strong>
+    <span>Room {{ row.booking.room.room_no|default:'—' }} · {{ row.phone }}</span>
+    <span class="{% if row.count %}text-success{% else %}text-secondary{% endif %}" aria-label="{% if row.count %}Sent {{ row.count }} times{% else %}Unsent{% endif %}">
+      {% if row.count == 1 %}✓{% elif row.count > 1 %}✓✓{% else %}Unsent{% endif %}{% if row.count %} ({{ row.count }}){% endif %}
+    </span>
+    {% if row.phone %}
+      {% if cloud_enabled %}
+      <form method="post">{% csrf_token %}
+        <input type="hidden" name="message_id" value="{{ current.id }}">
+        <input type="hidden" name="booking_id" value="{{ row.booking.id }}">
+        <button class="btn btn-success btn-sm" name="action" value="send">Send Custom Message</button>
+      </form>
+      {% elif not current.image %}
+      <form method="post" class="custom-manual-send-form" data-whatsapp-url="{{ row.url }}">{% csrf_token %}
+        <input type="hidden" name="message_id" value="{{ current.id }}">
+        <input type="hidden" name="booking_id" value="{{ row.booking.id }}">
+        <button class="btn btn-success btn-sm" name="action" value="manual">Send Custom Message</button>
+      </form>
+      {% else %}
+      <span>Enable WhatsApp Cloud API to send this image.</span>
+      {% endif %}
+    {% endif %}
+  </div>
+</div>
+{% empty %}
+<p>No recipients match these filters.</p>
+{% endfor %}
+
+{% if rows_page.paginator.num_pages > 1 %}
+<nav aria-label="Custom message recipients pages">
+  <ul class="pagination pagination-sm justify-content-center">
+    <li class="page-item{% if not rows_page.has_previous %} disabled{% endif %}">
+      {% if rows_page.has_previous %}
+      <a class="page-link" href="?pg={{ pg.id }}&tab=custom&sort={{ sort_by }}&send_status={{ send_status }}&per_page={{ per_page }}&page={{ rows_page.previous_page_number }}">Previous</a>
+      {% else %}<span class="page-link">Previous</span>{% endif %}
+    </li>
+    <li class="page-item disabled"><span class="page-link">Page {{ rows_page.number }} of {{ rows_page.paginator.num_pages }}</span></li>
+    <li class="page-item{% if not rows_page.has_next %} disabled{% endif %}">
+      {% if rows_page.has_next %}
+      <a class="page-link" href="?pg={{ pg.id }}&tab=custom&sort={{ sort_by }}&send_status={{ send_status }}&per_page={{ per_page }}&page={{ rows_page.next_page_number }}">Next</a>
+      {% else %}<span class="page-link">Next</span>{% endif %}
+    </li>
+  </ul>
+</nav>
+{% endif %}
+{% endif %}
 {{ editor_html|json_script:'editorContent' }}
 <script>
 const editor = document.getElementById('messageEditor');
@@ -31,5 +111,12 @@ document.querySelectorAll('[data-command]').forEach(button => {
   button.addEventListener('click', () => { editor.focus(); document.execCommand(button.dataset.command, false, null); });
 });
 document.getElementById('customMessageForm').addEventListener('submit', () => { document.getElementById('id_body_html').value = editor.innerHTML; });
+document.querySelectorAll('.custom-manual-send-form').forEach(form => {
+  form.addEventListener('submit', () => {
+    window.open(form.dataset.whatsappUrl, '_blank', 'noopener');
+    const button = form.querySelector('button[type="submit"]');
+    if (button) button.disabled = true;
+  });
+});
 </script>
 {% endblock %}

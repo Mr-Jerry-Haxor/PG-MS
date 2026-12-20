@@ -5,7 +5,9 @@ from urllib.parse import urlencode
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count
+from django.core.paginator import Paginator
+from django.db.models import CharField, Count, Exists, OuterRef, Value
+from django.db.models.functions import Coalesce, Concat, Lower, NullIf, Trim
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
@@ -67,6 +69,19 @@ def custom_context(request, pg):
     current = CustomWhatsAppMessage.objects.filter(pg=pg).first()
     form = MessageForm(initial={'body_html': current.body_html if current else ''})
     cloud_enabled = bool(cloud_config_for(pg, 'whatsapp_messages'))
+    sort_by = request.GET.get('sort', 'room')
+    if sort_by not in ('room', 'name'):
+        sort_by = 'room'
+    send_status = request.GET.get('send_status', 'all')
+    if send_status not in ('all', 'unsent', 'sent'):
+        send_status = 'all'
+    try:
+        per_page = int(request.GET.get('per_page', 25))
+    except (TypeError, ValueError):
+        per_page = 25
+    if per_page not in (10, 25, 50, 100):
+        per_page = 25
+
     if request.method == 'POST':
         if request.POST.get('action') == 'save':
             form = MessageForm(request.POST, request.FILES)
@@ -85,8 +100,16 @@ def custom_context(request, pg):
             if not phone:
                 messages.error(request, 'This tenant has no WhatsApp number.')
             elif request.POST['action'] == 'manual' and not cloud_enabled and not saved.image:
-                CustomWhatsAppSend.objects.create(message=saved, booking=booking, by_user=request.user, method='manual')
-                messages.success(request, 'Send recorded from your confirmation.')
+                already_recorded = CustomWhatsAppSend.objects.filter(
+                    message=saved, booking=booking, method='manual'
+                ).exists()
+                if already_recorded:
+                    messages.info(request, 'This custom message is already marked as sent for this tenant.')
+                else:
+                    CustomWhatsAppSend.objects.create(
+                        message=saved, booking=booking, by_user=request.user, method='manual'
+                    )
+                    messages.success(request, 'Custom message marked as sent.')
             elif request.POST['action'] == 'send' and cloud_enabled:
                 try:
                     media_id = upload_cloud_image(pg, saved.image) if saved.image else ''
@@ -95,14 +118,74 @@ def custom_context(request, pg):
                     messages.success(request, 'Custom message sent.')
                 except WhatsAppCloudError as exc:
                     messages.error(request, str(exc))
-            return redirect(reverse('pg_whatsapp_management') + f'?pg={pg.pk}&tab=custom')
-    bookings = Booking.objects.filter(pg=pg, status__in=[Booking.APPROVED, Booking.COMPLETED]).select_related('application', 'user', 'room')
-    counts = dict(CustomWhatsAppSend.objects.filter(message=current).values('booking_id').annotate(total=Count('pk')).values_list('booking_id', 'total')) if current else {}
+            query = request.GET.copy()
+            query['pg'] = str(pg.pk)
+            query['tab'] = 'custom'
+            return redirect(f'{reverse("pg_whatsapp_management")}?{query.urlencode()}')
+
     rows = []
-    for booking in bookings:
-        app = getattr(booking, 'application', None)
-        phone = normalize_phone((app.whatsapp_number or app.phone) if app else '')
-        rows.append({'booking': booking, 'name': app.name if app else booking.user.get_full_name(), 'phone': phone, 'count': counts.get(booking.pk, 0), 'url': 'https://wa.me/' + phone + '?' + urlencode({'text': current.text if current else ''})})
+    rows_page = None
+    if current:
+        sends = CustomWhatsAppSend.objects.filter(message=current, booking_id=OuterRef('pk'))
+        bookings = Booking.objects.filter(
+            pg=pg,
+            status__in=[Booking.APPROVED, Booking.COMPLETED],
+        ).select_related('application', 'user', 'room').annotate(
+            has_custom_message_sent=Exists(sends),
+            sort_name=Lower(Coalesce(
+                NullIf('application__name', Value('')),
+                NullIf(
+                    Trim(Concat(
+                        'user__first_name',
+                        Value(' '),
+                        'user__last_name',
+                        output_field=CharField(),
+                    )),
+                    Value(''),
+                ),
+                'user__username',
+            )),
+        )
+        if send_status == 'sent':
+            bookings = bookings.filter(has_custom_message_sent=True)
+        elif send_status == 'unsent':
+            bookings = bookings.filter(has_custom_message_sent=False)
+
+        if sort_by == 'name':
+            bookings = bookings.order_by('sort_name', 'room__room_no', 'pk')
+        else:
+            bookings = bookings.order_by('room__room_no', 'sort_name', 'pk')
+
+        rows_page = Paginator(bookings, per_page).get_page(request.GET.get('page'))
+        page_bookings = list(rows_page.object_list)
+        counts = dict(
+            CustomWhatsAppSend.objects.filter(
+                message=current,
+                booking_id__in=[booking.pk for booking in page_bookings],
+            ).values('booking_id').annotate(total=Count('pk')).values_list('booking_id', 'total')
+        )
+        for booking in page_bookings:
+            app = getattr(booking, 'application', None)
+            phone = normalize_phone((app.whatsapp_number or app.phone) if app else '')
+            rows.append({
+                'booking': booking,
+                'name': (app.name if app and app.name else booking.user.get_full_name()) or booking.user.username,
+                'phone': phone,
+                'count': counts.get(booking.pk, 0),
+                'url': 'https://wa.me/' + phone + '?' + urlencode({'text': current.text}),
+            })
+
     editor_parser = MessageParser()
     editor_parser.feed(form['body_html'].value() or '')
-    return render(request, 'pgadmin/whatsapp_custom.html', {'pg': pg, 'editor_html': ''.join(editor_parser.html), 'form': form, 'current': current, 'rows': rows, 'cloud_enabled': cloud_enabled})
+    return render(request, 'pgadmin/whatsapp_custom.html', {
+        'pg': pg,
+        'editor_html': ''.join(editor_parser.html),
+        'form': form,
+        'current': current,
+        'rows': rows,
+        'rows_page': rows_page,
+        'sort_by': sort_by,
+        'send_status': send_status,
+        'per_page': per_page,
+        'cloud_enabled': cloud_enabled,
+    })
