@@ -9,7 +9,7 @@ from django.views.decorators.http import require_POST
 from django.conf import settings
 
 from .models import Notification, UserDeviceToken
-from bookings.models import RoomShareStatus, Booking, ReferralCredit, RoomSwap
+from bookings.models import RoomShareStatus, Booking, ReferralCredit, RoomSwap, ResidentAbsence
 from finance.models import Payment, Expenditure
 from django.utils import timezone
 from django.db.models import Sum, Q
@@ -344,6 +344,11 @@ def dashboard(request):
 	ctx["has_active_booking"] = active_bookings.exists()
 	ctx["active_bookings_count"] = active_bookings.count()
 	ctx["active_bookings"] = list(active_bookings)
+	ctx["ongoing_absences"] = ResidentAbsence.objects.filter(
+		booking__user=request.user,
+		from_date__lte=today,
+		to_date__gte=today,
+	).select_related('booking__pg')
 	
 	# Get user's complaints for active bookings
 	if active_bookings.exists():
@@ -440,6 +445,10 @@ def dashboard(request):
 			complaints_open = Complaint.objects.filter(pg__admins__user=request.user, status=Complaint.OPEN).count()
 			complaints_in_progress = Complaint.objects.filter(pg__admins__user=request.user, status=Complaint.IN_PROGRESS).count()
 		
+		from bookings.attendance import attendance_calendar
+		ctx.update(attendance_calendar(request, pg))
+		booking_scope = Booking.objects.filter(pg=pg) if pg else Booking.objects.filter(pg__in=pgs_qs)
+		ctx['advance_bookings'] = booking_scope.filter(is_advance=True, final_confirmed_at__isnull=True, status__in=[Booking.PENDING, Booking.APPROVED]).count()
 		ctx.update({
 			"vacant_beds": vacant,
 			"reserved_beds": reserved,

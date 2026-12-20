@@ -2,7 +2,10 @@ from django.urls import path
 from . import views
 
 
+from .attendance import my_attendance
+
 urlpatterns = [
+    path('attendance/', my_attendance, name='my_attendance'),
     path('request/<int:room_id>/<int:share_no>/', views.request_booking, name='request_booking'),
     path('aadhaar/<int:booking_id>/', views.aadhaar_submit, name='aadhaar_submit'),
     path('leaving/<int:booking_id>/', views.leaving_intimation, name='leaving_intimation'),

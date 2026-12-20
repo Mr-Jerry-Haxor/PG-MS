@@ -69,6 +69,9 @@ class Booking(TimeStampedModel):
 	share_no = models.PositiveSmallIntegerField(null=True, blank=True)
 	booking_type = models.CharField(max_length=10, choices=BOOKING_TYPE_CHOICES, default=REGULAR, help_text="Type of booking: regular monthly or day-wise short-term")
 	status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=PENDING)
+	is_advance = models.BooleanField(default=False)
+	reservation_confirmed_at = models.DateTimeField(null=True, blank=True)
+	final_confirmed_at = models.DateTimeField(null=True, blank=True)
 	advance_paid = models.DecimalField(max_digits=10, decimal_places=2, default=0)
 	start_date = models.DateField(null=True, blank=True)
 	joining_date = models.DateField(null=True, blank=True, help_text="Date tenant actually moved in; used to calculate rent days. For day-wise bookings, this is the start date.")
@@ -123,6 +126,14 @@ class Booking(TimeStampedModel):
 	def __str__(self):
 		assignment = f"{self.room} ({self.share_no})" if self.room_id and self.share_no else "Unassigned"
 		return f"{self.user} - {assignment} [{self.status}]"
+
+	@property
+	def needs_final_confirmation(self):
+		return self.is_advance and self.final_confirmed_at is None and self.status in (self.PENDING, self.APPROVED)
+
+	@property
+	def final_confirmation_due(self):
+		return self.needs_final_confirmation and bool(self.joining_date and self.joining_date <= timezone.localdate())
 
 	def save(self, *args, **kwargs):
 		# Keep denormalized pg in sync with room.pg
@@ -312,3 +323,16 @@ class RoomSwap(TimeStampedModel):
 	def __str__(self):
 		return f"{self.booking.user} swap from {self.from_room.room_no}/{self.from_share_no} to {self.to_room.room_no}/{self.to_share_no} on {self.effective_date}"
 
+
+
+class ResidentAbsence(TimeStampedModel):
+    PERIODS = [(0, 'Morning'), (1, 'Afternoon'), (2, 'Night')]
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name='absences')
+    from_date = models.DateField()
+    from_period = models.PositiveSmallIntegerField(choices=PERIODS, default=0)
+    to_date = models.DateField()
+    to_period = models.PositiveSmallIntegerField(choices=PERIODS, default=2)
+
+    class Meta:
+        ordering = ['from_date', 'from_period']
+        constraints = [models.CheckConstraint(condition=Q(to_date__gt=models.F('from_date')) | Q(to_date=models.F('from_date'), to_period__gte=models.F('from_period')), name='absence_end_after_start')]

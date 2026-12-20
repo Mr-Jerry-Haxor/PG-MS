@@ -1,0 +1,34 @@
+<script>
+(function(){
+  const key = v => { let d = (v || '').replace(/\D/g, '').replace(/^00/, ''); return d.length === 10 ? '91' + d : d; };
+  document.querySelectorAll('form').forEach(form => {
+    ['', 'daywise_', 'future_'].forEach(prefix => {
+      const phone = form.querySelector('[name="' + (prefix === 'daywise_' ? 'daywise_mobile' : prefix + 'phone') + '"]');
+      const whatsapp = form.querySelector('[name="' + prefix + 'whatsapp_number"]');
+      const father = form.querySelector('[name="' + prefix + 'father_phone"]');
+      const mother = form.querySelector('[name="' + prefix + 'mother_phone"]');
+      if (!phone) return;
+      ['father_phone', 'mother_phone'].forEach(field => {
+        const input = form.querySelector('[name="' + prefix + field + '"]');
+        if (!input) return;
+        const error = document.createElement('div'); error.className = 'text-danger small'; error.setAttribute('aria-live','polite'); input.after(error);
+        function validate(){
+          const own = [key(phone.value), whatsapp ? key(whatsapp.value) : ''].filter(Boolean);
+          const messages = [];
+          if (input.value && own.includes(key(input.value))) {
+            messages.push("Please provide the " + (field === 'father_phone' ? 'father' : 'mother') + "'s phone number, not your phone number or WhatsApp number.");
+          }
+          if (father?.value && mother?.value && key(father.value) === key(mother.value)) {
+            messages.push(field === 'father_phone'
+              ? "Father's phone number must be different from the mother's phone number."
+              : "Mother's phone number must be different from the father's phone number.");
+          }
+          const message = messages.join(' ');
+          input.setCustomValidity(message); error.textContent = message;
+        }
+        [input,phone,whatsapp,father,mother].filter(Boolean).forEach(el => el.addEventListener('input',validate)); validate();
+      });
+    });
+  });
+})();
+</script>

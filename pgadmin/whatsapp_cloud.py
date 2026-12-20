@@ -33,7 +33,8 @@ class WhatsAppCloudError(Exception):
 
 
 def normalize_phone(value):
-    return re.sub(r'\D', '', value or '')
+    from bookings.validation import contact_key
+    return contact_key(value)
 
 
 def cloud_config_for(pg, section=None):
@@ -56,7 +57,7 @@ def _resolve_user(pg, wa_id):
     for application in applications.iterator():
         for candidate in (application.whatsapp_number, application.phone):
             normalized = normalize_phone(candidate)
-            if normalized and (normalized == target or normalized[-10:] == target[-10:]):
+            if normalized and normalized == target:
                 return application.user
     return None
 
@@ -85,7 +86,7 @@ def get_or_create_conversation(pg, phone, name=''):
     return conversation
 
 
-def send_cloud_message(*, pg, to, text='', section, sent_by=None, media_url='', media_type='image'):
+def send_cloud_message(*, pg, to, text='', section, sent_by=None, media_url='', media_type='image', media_id=''):
     if section not in SECTION_FIELDS:
         raise WhatsAppCloudError('Invalid WhatsApp section.')
     config = cloud_config_for(pg, section)
@@ -96,7 +97,7 @@ def send_cloud_message(*, pg, to, text='', section, sent_by=None, media_url='', 
         raise WhatsAppCloudError('Cloud API credentials are incomplete.')
 
     conversation = get_or_create_conversation(pg, to)
-    if media_url:
+    if media_url or media_id:
         if media_type not in {'image', 'video', 'audio', 'document', 'sticker'}:
             raise WhatsAppCloudError('Unsupported WhatsApp media type.')
         payload = {
@@ -104,7 +105,7 @@ def send_cloud_message(*, pg, to, text='', section, sent_by=None, media_url='', 
             'recipient_type': 'individual',
             'to': conversation.contact.wa_id,
             'type': media_type,
-            media_type: {'link': media_url},
+            media_type: {'id': media_id} if media_id else {'link': media_url},
         }
         if text:
             payload[media_type]['caption'] = text
@@ -164,7 +165,9 @@ def send_cloud_message(*, pg, to, text='', section, sent_by=None, media_url='', 
             message.raw_payload = {'request': payload, 'response': response_data}
             raise WhatsAppCloudError(detail)
         provider_id = ((response_data.get('messages') or [{}])[0]).get('id')
-        message.provider_message_id = provider_id or None
+        if not provider_id:
+            raise WhatsAppCloudError('Cloud API did not acknowledge the message. Please check the conversation before retrying.')
+        message.provider_message_id = provider_id
         message.status = 'sent'
         message.raw_payload = {'request': payload, 'response': response_data}
         message.provider_timestamp = timezone.now()
@@ -293,3 +296,22 @@ def process_webhook_payload(payload, raw_body, signature):
     event.processed = True
     event.save(update_fields=['pg', 'phone_number_id', 'processed', 'updated_at'])
     return processed
+
+
+def upload_cloud_image(pg, image):
+    config = cloud_config_for(pg, 'whatsapp_messages')
+    if not config:
+        raise WhatsAppCloudError('Enable WhatsApp Cloud API for this PG to send images.')
+    token = decrypt_secret(config.access_token_encrypted)
+    endpoint = config.resolved_messages_endpoint.rsplit('/', 1)[0] + '/media'
+    try:
+        with image.open('rb') as source:
+            response = requests.post(endpoint, headers={'Authorization': f'Bearer {token}'},
+                data={'messaging_product': 'whatsapp'},
+                files={'file': (image.name, source, 'image/png' if image.name.lower().endswith('.png') else 'image/jpeg')}, timeout=30)
+        data = response.json()
+        if not response.ok or not data.get('id'):
+            raise WhatsAppCloudError((data.get('error') or {}).get('message', 'Image upload failed.'))
+        return data['id']
+    except (requests.RequestException, ValueError, OSError) as exc:
+        raise WhatsAppCloudError('Unable to upload image. Please try again.') from exc

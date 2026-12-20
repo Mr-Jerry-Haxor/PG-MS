@@ -38,7 +38,7 @@ class ResidentApplicationForm(forms.ModelForm):
             "accept": "application/pdf,image/*",
         })
     )
-    # Document 2: Optional - Image only (back side when Document 1 is an image)
+    # Document 2: Optional image for the back of a wallet-size card; full documents may need only Document 1.
     aadhaar_pdf_2 = forms.FileField(
         required=False,
         widget=forms.ClearableFileInput(attrs={
@@ -217,4 +217,7 @@ class ResidentApplicationForm(forms.ModelForm):
                 self.add_error('aadhaar_number', 'Enter a valid 12-digit Aadhaar number.')
             else:
                 self.cleaned_data['aadhaar_number'] = aadhaar_digits
+        from .validation import parent_contact_errors
+        for field, error in parent_contact_errors(data).items():
+            self.add_error(field, error)
         return data

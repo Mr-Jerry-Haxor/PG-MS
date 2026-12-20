@@ -87,17 +87,18 @@
 
   <div>
     <div class="fw-semibold mb-1">Documents</div>
+    {% include 'bookings/_aadhaar_upload_guide.html' %}
     <div class="row g-2">
       <div class="col-md-6">
-        <label class="form-label">Aadhaar Document <span class="text-danger">*</span></label>
+        <label class="form-label">Aadhaar Document 1 (front/full document) <span class="text-danger">*</span></label>
         <input type="file" name="aadhaar_pdf" id="aadhaarDoc1" class="form-control" accept="application/pdf,image/*,.heic,.heif" required />
-        <div class="form-text">Upload front side image (all formats including HEIC) or complete PDF</div>
+        <div class="form-text">For a wallet-size card, upload its front. For a full-page letter or PDF, upload the complete document.</div>
         <div id="aadhaarPreview1" class="mt-2"></div>
       </div>
       <div class="col-md-6">
-        <label class="form-label">Aadhaar Document 2 <span class="text-muted">(Optional)</span></label>
+        <label class="form-label">Aadhaar Document 2 (back side)</label>
         <input type="file" name="aadhaar_pdf_2" id="aadhaarDoc2" class="form-control" accept="image/*,.heic,.heif" />
-        <div class="form-text">Upload back side image (all formats supported including HEIC)</div>
+        <div class="form-text">Required for a wallet-size card; not needed if Document 1 contains the complete letter/PDF.</div>
         <div id="aadhaarPreview2" class="mt-2"></div>
       </div>
       <div class="col-md-6">
@@ -114,7 +115,7 @@
         </div>
         
         <div class="vstack gap-2 align-items-center">
-          <div class="selfie-wrapper position-relative" aria-label="Live selfie capture area" style="width:100%;max-width:280px;aspect-ratio:3/4;background:#111;border-radius:12px;overflow:hidden;border:1px solid #1f2937;">
+          <div id="qbSelfieWrapper" class="selfie-wrapper position-relative d-none" aria-label="Live selfie capture area" style="width:100%;max-width:280px;aspect-ratio:3/4;border-radius:12px;overflow:hidden;border:1px solid #1f2937;">
             <video id="qbSelfieVideo" autoplay playsinline class="d-none" style="width:100%;height:100%;object-fit:cover;"></video>
             <canvas id="qbSelfieCanvas" class="d-none"></canvas>
             <img id="qbSelfiePreview" alt="Selfie preview" class="d-none" style="width:100%;height:100%;object-fit:cover;" />
@@ -124,7 +125,7 @@
             </div>
           </div>
           <div class="d-flex gap-2">
-            <button class="btn btn-outline-primary btn-sm" type="button" id="qbBtnStartSelfie" disabled>Start camera</button>
+            <button class="btn btn-outline-primary btn-sm" type="button" id="qbBtnStartSelfie">Start camera</button>
             <button class="btn btn-primary btn-sm" type="button" id="qbBtnCaptureSelfie" disabled>Capture</button>
             <button class="btn btn-warning btn-sm d-none" type="button" id="qbBtnRetakeSelfie">Retake</button>
           </div>
@@ -133,7 +134,7 @@
           <div class="mt-2 d-flex gap-2">
             <button type="button" id="qbBtnUploadSelfie" class="btn btn-outline-secondary btn-sm d-none">Upload Selfie</button>
           </div>
-          <div id="qbSelfieGateMsg" class="form-text">Upload your ID document first to enable selfie capture.</div>
+          <div id="qbSelfieGateMsg" class="form-text">You can start the camera now. Upload your ID before submitting the form.</div>
           <div class="form-text">Center face • Good lighting • No mask • Plain background</div>
         </div>
       </div>
@@ -175,6 +176,7 @@
     const capBtn = document.getElementById('qbBtnCaptureSelfie');
     const retakeBtn = document.getElementById('qbBtnRetakeSelfie');
     const video = document.getElementById('qbSelfieVideo');
+    const selfieWrapper = document.getElementById('qbSelfieWrapper');
     const canvas = document.getElementById('qbSelfieCanvas');
     const preview = document.getElementById('qbSelfiePreview');
     const fileInput = document.getElementById('qbSelfieInput');
@@ -211,6 +213,7 @@
       if (startBtn) startBtn.style.display = 'none';
       if (capBtn) capBtn.style.display = 'none';
       if (retakeBtn) retakeBtn.classList.add('d-none');
+      if (selfieWrapper) selfieWrapper.classList.add('d-none');
       video.classList.add('d-none');
       preview.classList.add('d-none');
       if (fileUpload) fileUpload.style.display = 'block';
@@ -281,6 +284,7 @@
 
     async function startCamera(){
       try {
+        if (selfieWrapper) selfieWrapper.classList.remove('d-none');
         if (loading) loading.classList.remove('d-none');
         if (permissionDeniedEl) permissionDeniedEl.style.display = 'none';
         
@@ -290,6 +294,7 @@
         });
         
         video.srcObject = stream;
+        if (selfieWrapper) selfieWrapper.classList.remove('d-none');
         video.classList.remove('d-none');
         if (capBtn) capBtn.disabled = false;
         
@@ -315,6 +320,7 @@
           try {
             stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
             video.srcObject = stream;
+            if (selfieWrapper) selfieWrapper.classList.remove('d-none');
             video.classList.remove('d-none');
             if (capBtn) capBtn.disabled = false;
             showQBToast('Camera started with basic settings.', 'success');
@@ -358,7 +364,6 @@
     }
 
     startBtn && startBtn.addEventListener('click', function(){
-      if (startBtn.disabled) return; // gated by ID upload
       startCamera();
     });
     
@@ -490,9 +495,6 @@
     const input2 = document.getElementById('aadhaarDoc2');
     const preview1 = document.getElementById('aadhaarPreview1');
     const preview2 = document.getElementById('aadhaarPreview2');
-    const startBtn = document.getElementById('qbBtnStartSelfie');
-    const capBtn = document.getElementById('qbBtnCaptureSelfie');
-    const retakeBtn = document.getElementById('qbBtnRetakeSelfie');
     const gateMsg = document.getElementById('qbSelfieGateMsg');
 
     // Blob storage to prevent file access errors
@@ -501,33 +503,10 @@
     let storedBlob2 = null;
     let storedFileName2 = '';
 
-    function forceStopSelfieCamera(){
-      const video = document.getElementById('qbSelfieVideo');
-      if (video && video.srcObject){
-        try { video.srcObject.getTracks().forEach(t=>t.stop()); } catch(e) {}
-        video.srcObject = null;
-      }
-      if (video) video.classList.add('d-none');
-    }
-
-    function resetSelfieUI(){
-      const selfiePreview = document.getElementById('qbSelfiePreview');
-      const selfieInput = document.getElementById('qbSelfieInput');
-      if (selfiePreview){ selfiePreview.src = ''; selfiePreview.classList.add('d-none'); }
-      if (selfieInput){ selfieInput.value = ''; }
-      if (capBtn) capBtn.disabled = true;
-      if (retakeBtn) retakeBtn.classList.add('d-none');
-    }
-
-    function setSelfieEnabled(enabled){
-      if (startBtn) startBtn.disabled = !enabled;
-      if (!enabled){
-        forceStopSelfieCamera();
-        resetSelfieUI();
-        if (gateMsg) gateMsg.textContent = 'Upload your ID document first to enable selfie capture.';
-      } else {
-        if (gateMsg) gateMsg.textContent = 'ID uploaded. You can now start the camera to take a selfie.';
-      }
+    function updateSelfieGuidance(hasDocument){
+      if (gateMsg) gateMsg.textContent = hasDocument
+        ? 'ID uploaded. You can start the camera and take a selfie.'
+        : 'You can start the camera now. Upload your ID before submitting the form.';
     }
 
     function ensureToastContainer(){
@@ -743,9 +722,9 @@
     }
 
     function checkAndEnableSelfie(){
-      // Enable selfie if Document 1 has a file
+      // Update selfie guidance when Document 1 changes.
       const hasDoc1 = input1 && input1.files && input1.files.length > 0;
-      setSelfieEnabled(hasDoc1);
+      updateSelfieGuidance(hasDoc1);
     }
 
     // Handler for Document 1 (required - PDF or image)

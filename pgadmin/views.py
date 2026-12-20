@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, Min, OuterRef, Prefetch, Q, Sum
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponseNotAllowed, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -3394,7 +3394,7 @@ def bookings_pending(request):
     if pg:
         # Get all pending bookings (both regular and day-wise)
         pending = (
-            Booking.objects.filter(status=Booking.PENDING, pg=pg)
+            Booking.objects.filter(Q(status=Booking.PENDING) | Q(status=Booking.APPROVED, is_advance=True, final_confirmed_at__isnull=True), pg=pg)
             .select_related('user', 'room', 'assigned_by')
             .prefetch_related('application', 'application__status_history')
             .annotate(has_application=Exists(ResidentApplication.objects.filter(booking_id=OuterRef('pk'))))
@@ -3417,8 +3417,19 @@ def bookings_pending(request):
             .distinct()
         )
     
+    booking_filter = request.GET.get('type', 'regular')
+    if booking_filter not in ('regular', 'advance', 'daywise'):
+        booking_filter = 'regular'
+    if pg:
+        if booking_filter == 'advance':
+            pending = pending.filter(is_advance=True)
+        elif booking_filter == 'daywise':
+            pending = pending.filter(booking_type=Booking.DAYWISE)
+        else:
+            pending = pending.filter(booking_type=Booking.REGULAR, is_advance=False)
     return render(request, 'pgadmin/bookings_pending.html', {
         "pg": pg,
+        "booking_filter": booking_filter,
         "bookings": pending,
         "pgs": list(_admin_pgs(request.user)),
         "active_residents": active_residents,
@@ -3479,7 +3490,7 @@ def booking_approve(request, booking_id):
     if not _require_pg_admin(request.user):
         messages.error(request, "PG Admin access required.")
         return redirect('dashboard')
-    booking = get_object_or_404(Booking, pk=booking_id, status=Booking.PENDING)
+    booking = get_object_or_404(Booking.objects.select_for_update(), Q(status=Booking.PENDING) | Q(status=Booking.APPROVED, is_advance=True, final_confirmed_at__isnull=True), pk=booking_id)
     # Enforce PG membership
     if not _admin_pgs(request.user).filter(id=(getattr(booking, 'pg_id', None) or getattr(getattr(booking, 'room', None), 'pg_id', None))).exists():
         messages.error(request, "PG Admin access required for this PG.")
@@ -3761,6 +3772,19 @@ def booking_approve(request, booking_id):
             }
             return render(request, 'pgadmin/booking_approve_daywise.html', context)
     
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if booking.is_advance:
+        if booking.status == Booking.APPROVED and not booking.final_confirmation_due:
+            messages.info(request, 'Final confirmation is available on or after the joining date.')
+            return redirect('pg_bookings_pending')
+        if booking.final_confirmation_due:
+            from bookings.validation import application_completion_errors
+            errors = application_completion_errors(getattr(booking, 'application', None))
+            if errors:
+                messages.error(request, 'Application incomplete. ' + ' '.join(errors))
+                return redirect('pg_bookings_pending')
+
     # Regular booking approval (existing logic)
     from decimal import Decimal, InvalidOperation
 
@@ -3806,8 +3830,17 @@ def booking_approve(request, booking_id):
                     return redirect('pg_bookings_pending')
 
     booking.status = Booking.APPROVED
-    booking.start_date = timezone.now().date()
+    booking.start_date = booking.start_date or booking.joining_date or timezone.localdate()
     update_fields = ['status', 'start_date']
+    if booking.is_advance:
+        booking.reservation_confirmed_at = booking.reservation_confirmed_at or timezone.now()
+        update_fields.append('reservation_confirmed_at')
+        if booking.final_confirmation_due:
+            booking.final_confirmed_at = timezone.now()
+            update_fields.append('final_confirmed_at')
+            confirm_application = True
+        else:
+            confirm_application = False
     if collect_advance:
         booking.advance_paid = (booking.advance_paid or Decimal('0')) + advance_amount_value
         update_fields.append('advance_paid')
@@ -4511,6 +4544,12 @@ def application_confirm(request, app_id):
     if not _admin_pgs(request.user).filter(id=getattr(app, 'pg_id', None)).exists():
         messages.error(request, "PG Admin access required for this PG.")
         return redirect('dashboard')
+    if app.booking.needs_final_confirmation:
+        if not app.booking.final_confirmation_due:
+            messages.error(request, 'Final confirmation is available on or after the joining date.')
+            return redirect('pg_bookings_pending')
+        # Use booking approval so bed assignment and final confirmation stay together.
+        return booking_approve(request, app.booking_id)
     # Set status to confirmed
     app.status = ResidentApplication.CONFIRMED
     app.save(update_fields=['status'])
@@ -7772,6 +7811,10 @@ def whatsapp_management(request):
         messages.error(request, "No PG found.")
         return redirect('dashboard')
     
+    if request.GET.get('tab') == 'custom':
+        from .custom_whatsapp import custom_context
+        return custom_context(request, pg)
+
     # Get all approved bookings for this PG (both active and completed for filtering)
     bookings = Booking.objects.filter(
         pg=pg,

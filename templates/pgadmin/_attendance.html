@@ -1,0 +1,20 @@
+<div class="col-12"><section class="card shadow-sm border-0 my-3" aria-label="Attendance"><div class="card-body">
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+<h2 class="h5 mb-0">Attendance</h2>
+<div class="btn-group"><a class="btn btn-outline-primary {% if attendance_mode == 'month' %}active{% endif %}" href="?pg={{ pg.id }}&attendance_view=month&attendance_date={{ attendance_anchor|date:'Y-m-d' }}#attendance">Monthly</a><a class="btn btn-outline-primary {% if attendance_mode == 'week' %}active{% endif %}" href="?pg={{ pg.id }}&attendance_view=week&attendance_date={{ attendance_anchor|date:'Y-m-d' }}#attendance">Weekly</a></div>
+<div id="attendance" class="d-flex align-items-center gap-3"><a aria-label="Previous period" href="?pg={{ pg.id }}&attendance_view={{ attendance_mode }}&attendance_date={{ attendance_previous|date:'Y-m-d' }}#attendance">←</a><strong>{% if attendance_mode == 'week' %}{{ attendance_start|date:'j M' }} – {{ attendance_end|date:'j M Y' }}{% else %}{{ attendance_anchor|date:'F Y' }}{% endif %}</strong><a aria-label="Next period" href="?pg={{ pg.id }}&attendance_view={{ attendance_mode }}&attendance_date={{ attendance_next|date:'Y-m-d' }}#attendance">→</a></div></div>
+<p class="small text-secondary">Residents staying for morning (8 AM), afternoon (1 PM), and night (8 PM) meals. Saved absences are deducted.</p>
+<style>.attendance-grid{display:grid;grid-template-columns:repeat(7,minmax(115px,1fr));gap:.5rem}.attendance-day{padding:.45rem;border:1px solid #e2e8f0;border-radius:.5rem;font-size:.75rem}.attendance-day>strong{font-size:.8rem}.attendance-day .small{font-size:.68rem}.attendance-day .badge{font-size:.62rem}.attendance-day.is-today{border:2px solid #2563eb;background:#eff6ff;box-shadow:0 0 0 2px rgba(37,99,235,.15)}.attendance-count{display:inline-flex;border-radius:50%;background:#dbeafe;color:#1e40af;width:1.6rem;height:1.6rem;align-items:center;justify-content:center;font-size:.7rem;font-weight:700}</style>
+<div class="overflow-auto"><div class="attendance-grid">
+{% for day in attendance_days %}<div class="attendance-day{% if day.date == attendance_today %} is-today{% endif %}" {% if day.date == attendance_today %}aria-current="date"{% endif %} {% if forloop.first and attendance_mode == 'month' %}style="grid-column-start:{{ attendance_first_column }}"{% endif %}><strong>{{ day.date|date:'D, j M' }}</strong>{% if day.date == attendance_today %} <span class="badge text-bg-primary">Today</span>{% endif %}
+{% for count in day.counts %}<div class="small mt-1">{% cycle 'Morning' 'Afternoon' 'Night' %} <span class="attendance-count">{{ count }}</span></div>{% endfor %}</div>{% endfor %}
+</div></div></div></section></div>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelector('.attendance-day.is-today')?.scrollIntoView({
+    behavior: 'smooth',
+    block: 'center',
+    inline: 'center',
+  });
+}, { once: true });
+</script>

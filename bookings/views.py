@@ -180,6 +180,23 @@ def pg_quick_booking(request, pgslug):
         # Use the new template with modal for 3 booking types
         return render(request, 'bookings/quick_booking_new.html', context)
 
+    quick_type = request.POST.get('booking_type')
+    if quick_type in ('daywise', 'future'):
+        from .validation import parent_contact_errors
+        prefix = 'daywise' if quick_type == 'daywise' else 'future'
+        contacts = {field: request.POST.get(prefix + '_' + field, '').strip() for field in ('whatsapp_number', 'father_phone', 'mother_phone')}
+        contacts['phone'] = request.POST.get('daywise_mobile' if quick_type == 'daywise' else 'future_phone', '')
+        contact_errors = parent_contact_errors(contacts)
+        import re
+        for field in ('whatsapp_number', 'father_phone', 'mother_phone'):
+            value = contacts[field]
+            # Advance reservations may supply partial details; day-wise stays require all contacts.
+            if (value or quick_type == 'daywise') and not re.fullmatch(r'\+?[0-9]{10,15}', value):
+                contact_errors.setdefault(field, 'Enter a valid contact number (10–15 digits).')
+        if contact_errors:
+            context.update({'form': ResidentApplicationForm(initial={'email': request.user.email}), 'contact_errors': contact_errors, 'errors': list(contact_errors.values()), 'quick_type': quick_type, 'submitted': request.POST})
+            return render(request, 'bookings/quick_booking_new.html', context)
+
     # POST: Determine which booking type was submitted
     booking_type = request.POST.get('booking_type', '').strip().lower()
     
@@ -212,7 +229,7 @@ def handle_daywise_booking(request, pg, has_active):
     # Extract form data
     name = request.POST.get('daywise_name', '').strip()
     mobile = request.POST.get('daywise_mobile', '').strip()
-    emergency_contact = request.POST.get('daywise_emergency', '').strip()
+    emergency_contact = (request.POST.get('daywise_father_phone') or request.POST.get('daywise_emergency', '')).strip()
     start_date_raw = request.POST.get('daywise_start_date', '').strip()
     end_date_raw = request.POST.get('daywise_end_date', '').strip()
     start_time_raw = request.POST.get('daywise_start_time', '').strip()
@@ -281,8 +298,8 @@ def handle_daywise_booking(request, pg, has_active):
     import re
     if mobile and not re.fullmatch(r'\d{10}', mobile):
         errors.append("Mobile number must contain exactly 10 digits.")
-    if emergency_contact and not re.fullmatch(r'\d{10}', emergency_contact):
-        errors.append("Emergency contact must contain exactly 10 digits.")
+    if emergency_contact and not re.fullmatch(r'\+?[0-9]{10,15}', emergency_contact):
+        errors.append("Enter a valid emergency contact number.")
     
     # Validate Aadhaar documents (at least one required)
     aadhaar_doc1 = request.FILES.get('daywise_aadhaar1')
@@ -387,6 +404,9 @@ def handle_daywise_booking(request, pg, has_active):
                 name=name,
                 phone=mobile,
                 emergency_contact=emergency_contact,
+                whatsapp_number=request.POST.get('daywise_whatsapp_number', ''),
+                father_phone=request.POST.get('daywise_father_phone', ''),
+                mother_phone=request.POST.get('daywise_mother_phone', ''),
                 email=(booking_user.email or f'daywise_{booking.id}@guest.local'),
                 selfie_url=selfie_url,
                 aadhaar_file_url=aadhaar_url_1,
@@ -545,10 +565,19 @@ def handle_future_booking(request, pg, has_active):
                 pg=pg,
                 share_no=share_no,
                 status=Booking.PENDING,
+                is_advance=True,
                 joining_date=joining_date,
                 payment_date=joining_date,  # Default to joining date
             )
             
+            ResidentApplication.objects.create(
+                user=request.user, booking=booking_obj, pg=pg, room=room,
+                status=ResidentApplication.PENDING, name=name, phone=phone,
+                whatsapp_number=request.POST.get('future_whatsapp_number', ''),
+                father_phone=request.POST.get('future_father_phone', ''),
+                mother_phone=request.POST.get('future_mother_phone', ''),
+                email=request.user.email, date_of_admission=joining_date,
+            )
             # Reserve share (status will be RESERVED, not OCCUPIED until joining date)
             if rs.status in [RoomShareStatus.VACANT, RoomShareStatus.VACANT_FROM]:
                 rs.status = RoomShareStatus.RESERVED
@@ -1774,8 +1803,9 @@ def booking_detail(request, booking_id):
 
 
 @login_required
+@transaction.atomic
 def application_fill(request, booking_id):
-    booking = get_object_or_404(Booking, pk=booking_id, user=request.user)
+    booking = get_object_or_404(Booking.objects.select_for_update(), pk=booking_id, user=request.user)
     from .models import ResidentApplication
     app = getattr(booking, 'application', None)
     refill_requested = bool(
@@ -1786,7 +1816,7 @@ def application_fill(request, booking_id):
     # independently of the booking. A PG Admin refill request is an explicit,
     # temporary exception that also applies to already-approved bookings.
     if not refill_requested and (
-        booking.status != Booking.PENDING
+        (booking.status != Booking.PENDING and not booking.needs_final_confirmation)
         or (app and getattr(app, 'status', None) == ResidentApplication.CONFIRMED)
     ):
         messages.info(request, "Your booking has been confirmed and the application can no longer be modified. Contact PG Admin if you need changes.")

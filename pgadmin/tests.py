@@ -338,3 +338,20 @@ class PGAdminTenantDisplayNameTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Resident Application Name')
         self.assertNotContains(response, 'AccountFirst AccountLast')
+
+
+class CustomImagePayloadTests(TestCase):
+    @patch('pgadmin.whatsapp_cloud.requests.post')
+    def test_uploaded_media_id_and_caption_are_sent(self, post):
+        from unittest.mock import Mock
+        pg = PG.objects.create(name='Image PG', address='Test')
+        WhatsAppCloudConfig.objects.create(pg=pg, enabled=True, phone_number_id='phone-id', access_token_encrypted=encrypt_secret('access'), enable_whatsapp_messages=True)
+        response = Mock(ok=True, status_code=200)
+        response.json.return_value = {'messages':[{'id':'wamid.image'}]}
+        post.return_value = response
+        sent = send_cloud_message(pg=pg, to='9876543210', text='Caption', media_id='uploaded-image-id', section='whatsapp_messages')
+        self.assertEqual(sent.status, 'sent')
+        payload = post.call_args.kwargs['json']
+        self.assertEqual(payload['to'], '919876543210')
+        self.assertEqual(payload['image'], {'id':'uploaded-image-id', 'caption':'Caption'})
+        self.assertEqual(payload['type'], 'image')

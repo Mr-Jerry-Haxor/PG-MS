@@ -434,9 +434,10 @@
           <tr><td colspan="3" class="p-0 border-0"><div class="collapse" id="collectedMetricBreakdown">
             <div class="bg-success-subtle px-3 py-2">
               <div class="row g-2 small text-center">
-                <div class="col-4"><span class="d-block text-secondary">Active Bookings</span><strong id="collectedActiveCount">{{ summary.collected_breakdown.active.count }}</strong><span class="d-block text-success">₹ <span id="collectedActiveAmount">{{ summary.collected_breakdown.active.amount|indian_currency }}</span></span></div>
-                <div class="col-4 border-start"><span class="d-block text-secondary">Leaving Bookings</span><strong id="collectedLeavingCount">{{ summary.collected_breakdown.leaving.count }}</strong><span class="d-block text-success">₹ <span id="collectedLeavingAmount">{{ summary.collected_breakdown.leaving.amount|indian_currency }}</span></span></div>
-                <div class="col-4 border-start"><span class="d-block text-secondary">Joining Bookings</span><strong id="collectedJoiningCount">{{ summary.collected_breakdown.joining.count }}</strong><span class="d-block text-success">₹ <span id="collectedJoiningAmount">{{ summary.collected_breakdown.joining.amount|indian_currency }}</span></span></div>
+                <div class="col-6 col-md-3"><div class="h-100 rounded border border-success-subtle p-2"><span class="d-block text-secondary">Active Bookings</span><strong id="collectedActiveCount">{{ summary.collected_breakdown.active.count }}</strong><span class="d-block text-success">₹ <span id="collectedActiveAmount">{{ summary.collected_breakdown.active.amount|indian_currency }}</span></span></div></div>
+                <div class="col-6 col-md-3"><div class="h-100 rounded border border-success-subtle p-2"><span class="d-block text-secondary">Leaving Bookings</span><strong id="collectedLeavingCount">{{ summary.collected_breakdown.leaving.count }}</strong><span class="d-block text-success">₹ <span id="collectedLeavingAmount">{{ summary.collected_breakdown.leaving.amount|indian_currency }}</span></span></div></div>
+                <div class="col-6 col-md-3"><div class="h-100 rounded border border-success-subtle p-2"><span class="d-block text-secondary">Joining Bookings</span><strong id="collectedJoiningCount">{{ summary.collected_breakdown.joining.count }}</strong><span class="d-block text-success">₹ <span id="collectedJoiningAmount">{{ summary.collected_breakdown.joining.amount|indian_currency }}</span></span></div></div>
+                <div class="col-6 col-md-3"><div class="h-100 rounded border border-success-subtle p-2"><span class="d-block text-secondary">No-Due Bookings</span><strong id="collectedNoDueCount">{{ summary.no_due_collection_count|default:0 }}</strong><span class="d-block text-success">₹ <span id="collectedNoDueAmount">{{ summary.no_due_collection|default:"0.00"|indian_currency }}</span></span></div></div>
               </div>
             </div>
           </div></td></tr>
@@ -711,6 +712,7 @@
                 {% if r.whatsapp_phone %}
                   <a class="btn btn-sm btn-outline-success whatsapp-reminder-btn" target="_blank" 
                      data-phone="{{ r.whatsapp_phone }}"
+                     data-receipt-paid="{% if filter_only == 'old_dues' %}{{ r.prev_month_receipt_paid }}{% else %}{{ r.receipt_paid }}{% endif %}"
                      data-name="{{ r.user.first_name }}"
                      data-room="{{ r.room_no }}"
                      data-pending="{% if filter_only == 'old_dues' %}{{ r.prev_month_pending|floatformat:2 }}{% else %}{{ r.pending }}{% endif %}"
@@ -721,7 +723,7 @@
                      data-billing-to="{% if filter_only == 'old_dues' and r.prev_month_billing_to %}{{ r.prev_month_billing_to|date:'d M Y' }}{% elif r.billing_to %}{{ r.billing_to|date:'d M Y' }}{% endif %}"
                      title="WhatsApp {{ r.user.first_name }}"
                      href="#">
-                    <i class="bi bi-whatsapp"></i>
+                    <i class="bi bi-whatsapp"></i> {% if r.pending <= 0 and filter_only != 'old_dues' %}Send Monthly Receipt{% elif filter_only == 'old_dues' and r.prev_month_pending <= 0 %}Send Monthly Receipt{% else %}Send Rent Reminder{% endif %}
                   </a>
                 {% else %}
                   <button type="button" class="btn btn-sm btn-outline-success action-btn-disabled" data-action-disabled="true" title="Application not filled">
@@ -958,6 +960,7 @@
                     {% if r.whatsapp_phone %}
                       <a class="btn btn-sm btn-outline-success w-100 whatsapp-reminder-btn" target="_blank"
                          data-phone="{{ r.whatsapp_phone }}"
+                     data-receipt-paid="{% if filter_only == 'old_dues' %}{{ r.prev_month_receipt_paid }}{% else %}{{ r.receipt_paid }}{% endif %}"
                          data-name="{{ r.user.first_name }}"
                          data-room="{{ r.room_no }}"
                          data-pending="{% if filter_only == 'old_dues' %}{{ r.prev_month_pending|floatformat:2 }}{% else %}{{ r.pending }}{% endif %}"
@@ -967,7 +970,7 @@
                          data-billing-from="{% if filter_only == 'old_dues' and r.prev_month_billing_from %}{{ r.prev_month_billing_from|date:'d M Y' }}{% elif r.payment_due_date %}{{ r.payment_due_date|date:'d M Y' }}{% elif r.payment_anchor %}{{ r.payment_anchor|date:'d M Y' }}{% endif %}"
                          data-billing-to="{% if filter_only == 'old_dues' and r.prev_month_billing_to %}{{ r.prev_month_billing_to|date:'d M Y' }}{% elif r.billing_to %}{{ r.billing_to|date:'d M Y' }}{% endif %}"
                          href="#">
-                        <i class="bi bi-whatsapp me-1"></i>WhatsApp
+                        <i class="bi bi-whatsapp me-1"></i>{% if r.pending <= 0 and filter_only != 'old_dues' %}Send Monthly Receipt{% elif filter_only == 'old_dues' and r.prev_month_pending <= 0 %}Send Monthly Receipt{% else %}Send Rent Reminder{% endif %}
                       </a>
                     {% else %}
                       <button type="button" class="btn btn-sm btn-outline-success w-100 action-btn-disabled" data-action-disabled="true" title="Application not filled">
@@ -2237,6 +2240,11 @@
           .then(function(r){ return r.json(); })
           .then(function(res){
             if (!res || !res.ok) { showToast((res && res.message) || 'Failed to add payment.', 'danger'); return; }
+            document.querySelectorAll('[data-user-id="' + res.user_id + '"] .whatsapp-reminder-btn').forEach(function(button) {
+              button.dataset.pending = res.pending;
+              button.dataset.receiptPaid = res.receipt_paid;
+              button.innerHTML = '<i class="bi bi-whatsapp"></i> ' + (Number(res.pending) <= 0 ? 'Send Monthly Receipt' : 'Send Rent Reminder');
+            });
             // Update UI inline
             var row = document.querySelector('#monthlyTable tbody tr[data-user-id="' + res.user_id + '"]');
             if (row) {
@@ -2357,7 +2365,7 @@
                 if (p.length !== 3) return iso;
                 return p[2] + ' ' + (months[parseInt(p[1],10)-1] || '') + ' ' + p[0];
               }
-              showWhatsAppPaymentConfirmation(res.user_id, paidAmount, paidType, paidMode, isoToDisplay(qpFromVal), isoToDisplay(qpToVal));
+              showWhatsAppPaymentConfirmation(res.user_id, paidAmount, paidType, paidMode, isoToDisplay(qpFromVal), isoToDisplay(qpToVal), res.receipt_paid);
             }
           })
           .catch(function(){ showToast('Network error while adding payment.', 'danger'); })
@@ -2399,6 +2407,13 @@
         var billingFrom = this.dataset.billingFrom || '';
         var billingTo = this.dataset.billingTo || '';
         
+        if (Number(this.dataset.pending || 0) <= 0 && Number(this.dataset.receiptPaid || 0) > 0) {
+          var receipt = 'Hello ' + name + ',\nMonthly Rent Receipt — ' + monthName + '\nRoom: ' + room + '\n';
+          if (billingFrom && billingTo) receipt += 'Billing Period: ' + billingFrom + ' to ' + billingTo + '\n';
+          receipt += 'Total Paid: ₹' + formatIndianAmount(this.dataset.receiptPaid) + '\nBalance Due: ₹0\nThank you for your payment.';
+          window.sendMonthlyWhatsapp(phone, receipt);
+          return;
+        }
         // Build the message
         var message = 'Hello ' + name + ',\n';
         message += 'Room Number: ' + room + '\n';
@@ -2933,7 +2948,7 @@
   }
 
   // Main function to show WhatsApp confirmation
-  window.showWhatsAppPaymentConfirmation = function(userId, amountPaid, paymentType, paymentMode, overrideBillingFrom, overrideBillingTo) {
+  window.showWhatsAppPaymentConfirmation = function(userId, amountPaid, paymentType, paymentMode, overrideBillingFrom, overrideBillingTo, monthlyPaid) {
     console.log('=== showWhatsAppPaymentConfirmation CALLED ===');
     console.log('Parameters:', { userId, amountPaid, paymentType, paymentMode, overrideBillingFrom, overrideBillingTo });
     
@@ -3004,7 +3019,8 @@
     } else if (msgBillingFrom) {
       message += '- Billing From: ' + msgBillingFrom + '\n';
     }
-    message += '- Amount Paid: ₹' + formatIndianAmount(amountPaid) + '\n';
+    message += '- This Payment: ₹' + formatIndianAmount(amountPaid) + '\n';
+    if (monthlyPaid !== undefined && paymentType !== 'advance') message += '- Total Paid for Month: ₹' + formatIndianAmount(monthlyPaid) + '\n';
     message += '- Payment Type: ' + (paymentType || 'Fee') + '\n';
     message += '- Mode: ' + (paymentMode || '').toUpperCase() + '\n';
     message += '- Transaction Date: ' + dateStr + '\n\n';

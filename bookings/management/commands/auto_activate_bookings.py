@@ -24,6 +24,8 @@ class Command(BaseCommand):
         activated = 0
         now_local = timezone.localtime().replace(tzinfo=None)
         for bk in qs:
+            if bk.needs_final_confirmation:
+                continue
             if not bk.room_id or not bk.share_no:
                 continue
             if bk.booking_type == Booking.DAYWISE:

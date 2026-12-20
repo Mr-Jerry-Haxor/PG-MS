@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1 class="h4">My Attendance</h1>
+<p>Going home or staying away? Select the first and last meals you will miss. Both selected periods are included.</p>
+<form method="post" class="card card-body mb-3">{% csrf_token %}{{ form.as_p }}<button class="btn btn-primary">Save Absence</button></form>
+{% for absence in absences %}<div class="card card-body mb-2">
+<strong>{{ absence.booking.pg.name }}</strong><p>{{ absence.from_date }} {{ absence.get_from_period_display }} – {{ absence.to_date }} {{ absence.get_to_period_display }}</p>
+<form method="post">{% csrf_token %}<button class="btn btn-outline-danger btn-sm" name="cancel" value="{{ absence.id }}">Cancel Absence</button></form></div>
+{% empty %}<p>No absences recorded.</p>{% endfor %}
+{% endblock %}

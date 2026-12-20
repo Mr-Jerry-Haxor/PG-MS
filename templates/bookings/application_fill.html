@@ -5,7 +5,7 @@
   .app-section{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:1rem 1rem 0.75rem;margin-bottom:1rem;box-shadow:0 2px 4px -2px rgba(0,0,0,.05);} 
   .app-section h2{font-size:1rem;margin:0 0 .75rem;font-weight:600;color:#334155;display:flex;align-items:center;gap:.5rem;}
   .required-asterisk{color:#dc3545;font-weight:600;}
-  .selfie-wrapper{position:relative;width:100%;max-width:200px;margin:0 auto;aspect-ratio:3/4;background:#111;border:1px solid #1f2937;border-radius:14px;overflow:hidden;}
+  .selfie-wrapper{position:relative;width:100%;max-width:200px;margin:0 auto;aspect-ratio:3/4;border:1px solid #1f2937;border-radius:14px;overflow:hidden;}
   @media(min-width:768px){.selfie-wrapper{max-width:340px;}}
   @media(min-width:1200px){.selfie-wrapper{max-width:360px;}}
   .selfie-wrapper:before{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:0 0 0 2px rgba(255,255,255,.08) inset,0 0 0 1px rgba(0,0,0,.6);} 
@@ -191,25 +191,26 @@
         <li><strong>Accepted formats:</strong> PDF (recommended) or Images (JPG, PNG)</li>
         <li><strong>File size limit:</strong> Maximum 2 MB per file</li>
         <li><strong>Quality:</strong> Clear, readable text - not blurry or too dark</li>
-        <li><strong>PDF option:</strong> Upload both sides in one PDF (Doc 2 disabled) OR upload front as image (Doc 2 for back side)</li>
+        <li><strong>PDF option:</strong> Upload the complete PDF in Document 1; Document 2 is disabled for PDFs</li>
         <li><strong>Security:</strong> Password-protected PDFs are not allowed</li>
       </ul>
       <small class="text-muted"><strong>Tip:</strong> If you get "cannot access file" error, try copying the file to your Desktop first, or use a different browser (Chrome/Edge recommended).</small>
       <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
+    {% include 'bookings/_aadhaar_upload_guide.html' %}
     
     <div class="row g-3">
       <div class="col-12 col-lg-6 order-1 order-lg-1">
         <div class="mb-3">
-          <label class="form-label">Aadhaar Document 1 <span class="required-asterisk">*</span></label>
+          <label class="form-label">Aadhaar Document 1 (front/full document) <span class="required-asterisk">*</span></label>
           <input type="file" name="aadhaar_pdf" id="aadhaarDoc1" class="form-control" accept="application/pdf,image/*,.heic,.heif" />
-          <div class="form-text">Upload front side image (JPG, PNG, HEIC, etc.) or complete PDF. If you don't select a new document, the existing one will be kept.</div>
+          <div class="form-text">For a wallet-size card, upload its front. For a full-page letter or PDF, upload the complete document. If you don't select a new document, the existing one will be kept.</div>
           <div id="aadhaarPreview1" class="mt-2"></div>
         </div>
         <div>
-          <label class="form-label">Aadhaar Document 2 (Optional)</label>
+          <label class="form-label">Aadhaar Document 2 (back side)</label>
           <input type="file" name="aadhaar_pdf_2" id="aadhaarDoc2" class="form-control" accept="image/*,.heic,.heif" disabled />
-          <div class="form-text">Upload back side image (all formats supported including HEIC).</div>
+          <div class="form-text">Required for a wallet-size card; not needed if Document 1 contains the complete letter/PDF.</div>
           <div id="aadhaarPreview2" class="mt-2"></div>
         </div>
       </div>
@@ -254,11 +255,11 @@
         
         <!-- Document Upload Required Warning -->
         <div id="docUploadWarning" class="alert alert-secondary small mb-2" role="alert">
-          <i class="bi bi-shield-check me-1"></i><strong>Security Note:</strong> You must upload your ID document (Aadhaar) first before capturing your selfie. This ensures document verification.
+          <i class="bi bi-shield-check me-1"></i><strong>Security Note:</strong> Upload your ID document (Aadhaar) before submitting your application. You can start the camera at any time.
         </div>
         
         <div class="vstack gap-2 align-items-center">
-          <div class="selfie-wrapper" aria-label="Live selfie capture area">
+          <div id="selfieWrapper" class="selfie-wrapper d-none" aria-label="Live selfie capture area">
             <video id="selfieVideo" autoplay playsinline class="d-none"></video>
             <canvas id="selfieCanvas" class="d-none"></canvas>
             <img id="selfiePreview" alt="Selfie preview" class="d-none" />
@@ -277,7 +278,7 @@
             </div>
           </div>
           <div class="capture-buttons d-flex flex-wrap gap-1 w-100 justify-content-center">
-            <button class="btn btn-outline-primary d-flex align-items-center gap-1" type="button" id="btnStartSelfie" aria-label="Start camera" disabled title="Upload ID document first"><i class="bi bi-camera-video"></i><span class="d-sm-inline">Start camera</span></button>
+            <button class="btn btn-outline-primary d-flex align-items-center gap-1" type="button" id="btnStartSelfie" aria-label="Start camera"><i class="bi bi-camera-video"></i><span class="d-sm-inline">Start camera</span></button>
             <button class="btn btn-primary d-flex align-items-center gap-1" type="button" id="btnCaptureSelfie" disabled aria-label="Capture photo"><i class="bi bi-camera"></i><span class="d-sm-inline">Capture</span></button>
             <button class="btn btn-warning d-none d-flex align-items-center gap-1" type="button" id="btnRetakeSelfie" aria-label="Retake photo"><i class="bi bi-arrow-counterclockwise"></i><span class="d-sm-inline">Retake</span></button>
           </div>
@@ -424,6 +425,7 @@
   const canvasEl = document.getElementById('selfieCanvas');
   const previewEl = document.getElementById('selfiePreview');
   const overlayEl = document.getElementById('selfieOverlay');
+  const selfieWrapper = document.getElementById('selfieWrapper');
   const startBtn = document.getElementById('btnStartSelfie');
   const captureBtn = document.getElementById('btnCaptureSelfie');
   const retakeBtn = document.getElementById('btnRetakeSelfie');
@@ -431,6 +433,7 @@
   let selfieStream;
 
   function resetSelfieUI() {
+    selfieWrapper.classList.add('d-none');
     previewEl.classList.add('d-none');
     videoEl.classList.add('d-none');
     overlayEl.classList.add('d-none');
@@ -455,6 +458,7 @@
     startBtn.style.display = 'none';
     captureBtn.style.display = 'none';
     retakeBtn.classList.add('d-none');
+    selfieWrapper.classList.add('d-none');
     videoEl.classList.add('d-none');
     overlayEl.classList.add('d-none');
     previewEl.classList.add('d-none');
@@ -532,6 +536,7 @@
     const warningEl = document.getElementById('cameraAccessWarning');
     
     try {
+      selfieWrapper.classList.remove('d-none');
       if (loadingEl) loadingEl.classList.remove('d-none');
       if (warningEl) warningEl.classList.add('d-none');
       if (permissionDeniedEl) permissionDeniedEl.style.display = 'none';
@@ -546,6 +551,7 @@
       });
       
       videoEl.srcObject = selfieStream;
+      selfieWrapper.classList.remove('d-none');
       videoEl.classList.remove('d-none');
       overlayEl.classList.remove('d-none');
       captureBtn.disabled = false;
@@ -581,6 +587,7 @@
         try {
           selfieStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
           videoEl.srcObject = selfieStream;
+          selfieWrapper.classList.remove('d-none');
           videoEl.classList.remove('d-none');
           overlayEl.classList.remove('d-none');
           captureBtn.disabled = false;
@@ -810,8 +817,6 @@
   const input2 = document.getElementById('aadhaarDoc2');
   const preview1 = document.getElementById('aadhaarPreview1');
   const preview2 = document.getElementById('aadhaarPreview2');
-  const selfieCameraBtn = document.getElementById('btnStartSelfie');
-
   // Blob storage to prevent file access errors
   let storedBlob1 = null;
   let storedFileName1 = '';
@@ -1068,16 +1073,9 @@
     const doc1HasFile = input1 && input1.files && input1.files.length > 0;
     const docWarning = document.getElementById('docUploadWarning');
     
-    if (selfieCameraBtn) {
-      selfieCameraBtn.disabled = !doc1HasFile;
-      
-      if (doc1HasFile) {
-        selfieCameraBtn.title = 'Click to start camera';
-        if (docWarning) docWarning.classList.add('d-none');
-      } else {
-        selfieCameraBtn.title = 'Upload ID document first';
-        if (docWarning) docWarning.classList.remove('d-none');
-      }
+    if (docWarning) {
+      if (doc1HasFile) docWarning.classList.add('d-none');
+      else docWarning.classList.remove('d-none');
     }
   }
 
@@ -1515,4 +1513,5 @@
   }); // DOMContentLoaded end
 </script>
 {% include 'includes/camera_permission_modal.html' %}
+{% include 'bookings/_contact_validation.html' %}
 {% endblock %}

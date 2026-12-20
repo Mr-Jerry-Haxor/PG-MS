@@ -2,6 +2,7 @@
 {% load currency %}
 {% block title %}Dashboard • PG-MS{% endblock %}
 {% block content %}
+{% if not is_pg_admin_dashboard %}<div class="mb-3"><a class="btn btn-outline-primary" href="{% url 'my_attendance' %}">Attendance · Mark Going Home</a></div>{% endif %}
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
   <div class="d-flex align-items-center gap-2">
     <h1 class="h3 mb-0">Dashboard</h1>
@@ -31,10 +32,26 @@
     {% endif %}
   </div>
 </div>
+{% if ongoing_absences %}
+<div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3" role="status">
+  <div>
+    <strong>Ongoing absence</strong>
+    {% for absence in ongoing_absences %}
+    <div class="small">{{ absence.booking.pg.name }}: {{ absence.from_date|date:"M j" }} {{ absence.get_from_period_display }} – {{ absence.to_date|date:"M j, Y" }} {{ absence.get_to_period_display }}</div>
+    {% endfor %}
+  </div>
+  <a href="{% url 'my_attendance' %}" class="btn btn-sm btn-outline-dark">Manage attendance</a>
+</div>
+{% endif %}
 <style>
   /* Scoped to dashboard cards for compact, mobile-first layout */
   .dashboard-cards .card:not(.month-card) .card-body{padding:.75rem .85rem}
   .dashboard-cards .display-6{font-size:1.5rem}
+  .dashboard-cards .booking-summary{display:grid;grid-template-columns:1fr 1fr;margin-top:.5rem;text-align:center}
+  .dashboard-cards .booking-summary a{display:flex;flex-direction:column;justify-content:center;padding:.15rem .25rem}
+  .dashboard-cards .booking-summary a+a{border-left:1px solid #dee2e6}
+  .dashboard-cards .booking-summary-label{font-size:.65rem;line-height:1.2}
+  .dashboard-cards .booking-summary-value{font-size:1rem;font-weight:600;line-height:1.2;margin-top:.2rem}
   @media (max-width:576px){
     .dashboard-cards .display-6{font-size:1.35rem}
   }
@@ -216,7 +233,7 @@
     {% endif %}
   </div>
   {% endif %}
-  {% if not is_pg_user_dashboard %}
+  {% if is_pg_admin_dashboard %}
   <div class="col-6 col-md-4 col-lg-2">
     <div class="card shadow-sm border-0">
       <div class="card-body">
@@ -328,12 +345,15 @@
     <div class="card shadow-sm border-0">
       <div class="card-body">
         <div class="text-secondary small d-flex justify-content-between align-items-center">
-          <span>Pending Bookings</span>
+          <span>Bookings</span>
           {% if is_pg_admin_dashboard %}
             <a href="{% url 'pg_bookings_pending' %}" class="small text-decoration-none">View</a>
           {% endif %}
         </div>
-        <div class="display-6">{{ pending_bookings|default:"—" }}</div>
+        <div class="booking-summary">
+          <a class="text-decoration-none" href="{% url 'pg_bookings_pending' %}?pg={{ pg.id }}&type=regular"><span class="booking-summary-label">Pending</span><span class="booking-summary-value">{{ pending_bookings|default:0 }}</span></a>
+          <a class="text-decoration-none" href="{% url 'pg_bookings_pending' %}?pg={{ pg.id }}&type=advance"><span class="booking-summary-label">Advance Bookings</span><span class="booking-summary-value">{{ advance_bookings|default:0 }}</span></a>
+        </div>
       </div>
     </div>
   </div>
@@ -405,6 +425,7 @@
   {% endif %}
   
   {% if is_pg_admin_dashboard %}
+  {% include 'pgadmin/_attendance.html' %}
   <!-- PG Admin quick links -->
   <div class="col-12 mt-2">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -1349,7 +1370,7 @@
             {% if b.application %}
               <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#myAppModal{{ b.id }}">View Application</button>
             {% endif %}
-            {% if b.application and b.application.status == 'refill_requested' %}
+            {% if b.needs_final_confirmation or b.application and b.application.status == 'refill_requested' %}
               <a href="{% url 'application_fill' b.id %}" class="btn btn-primary btn-sm">Modify Application</a>
             {% endif %}
             {% if not b.leaving_date %}
@@ -1502,6 +1523,7 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
             <div class="field mt-2 field-box"><small>Organisation Address</small><div>{{ b.application.org_address|default:"—" }}</div></div>
             <div class="section-title">Documents</div>
+            {% include 'bookings/_aadhaar_upload_guide.html' %}
             <div class="field-grid">
               <div class="field field-box"><small>Aadhaar Number</small><span>{{ b.application.aadhaar_number|default:"—" }}</span></div>
             </div>

@@ -50,6 +50,13 @@ This will create icons in these sizes: 72x72, 96x96, 128x128, 144x144, 152x152, 
 
 **Note:** If your `favicon.png` is small, consider replacing it with a higher resolution image (512x512 recommended) before running the generator.
 
+### Static files in development
+
+Keep project-owned assets in the repository's `static/` directory. Django's
+`STATICFILES_DIRS` points to this source directory, so `runserver` can serve
+assets directly without running `collectstatic`. Do not put source assets in
+`staticfiles/`; that directory is the `STATIC_ROOT` output used for deployment.
+
 ### Step 2: Collect Static Files (Production)
 
 If you're deploying to production, collect static files:

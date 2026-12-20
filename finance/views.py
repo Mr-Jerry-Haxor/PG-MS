@@ -1413,6 +1413,12 @@ def expenditure_category_delete(request, pk):
 	return JsonResponse({'success': True})
 
 
+def _receipt_paid_for_month(user, pg, first, last):
+    return Payment.objects.filter(user=user, pg=pg, status='success', type__in=['fee', 'daywise']).filter(
+        Q(from_date__range=(first, last)) | Q(from_date__isnull=True, date__range=(first, last))
+    ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+
 def _collected_for_user_pg_month(u, pg, m_first, m_last) -> float:
     # Count rent/fee payments for the selected month
     # Prefer the payment.from_date (canonical billing month) when set so that
@@ -1735,7 +1741,7 @@ def monthly_dashboard(request):
             meta_html = format_html(
                 ' • {}',
                 format_html_join(' • ', '{}', ((text,) for text in meta_texts)),
-            ) if meta_texts else format_html('')
+            ) if meta_texts else ''
             day_count = int(seg_detail.get('days') or 0)
             day_label = format_html('{} day{}', day_count, '' if day_count == 1 else 's')
             rate_value = float(seg_detail.get('rate') or 0.0)
@@ -1749,7 +1755,7 @@ def monthly_dashboard(request):
             notes_html = format_html(
                 '<br><span class="text-secondary small">{}</span>',
                 ' • '.join(notes_items)
-            ) if notes_items else format_html('')
+            ) if notes_items else ''
             # Format numeric amounts into plain strings before passing to format_html
             rate_display = f"{rate_value:.2f}"
             amount_display = f"{amount_value:.2f}"
@@ -1836,12 +1842,18 @@ def monthly_dashboard(request):
         if segment_lines:
             parts.append(format_html('<ul class="list-unstyled mb-1">{}</ul>', segment_items))
         else:
-            parts.append(format_html('<p class="mb-0 small text-secondary">No stay segments recorded for this month.</p>'))
+            parts.append(format_html(
+                '<p class="mb-0 small text-secondary">{}</p>',
+                'No stay segments recorded for this month.',
+            ))
         parts.append(format_html('<div class="fw-semibold mt-2">Room swaps ({})</div>', swap_count))
         if swap_lines:
             parts.append(format_html('<ul class="list-unstyled mb-0">{}</ul>', swap_items))
         else:
-            parts.append(format_html('<p class="mb-0 small text-secondary">No room swaps recorded in this period.</p>'))
+            parts.append(format_html(
+                '<p class="mb-0 small text-secondary">{}</p>',
+                'No room swaps recorded in this period.',
+            ))
 
         expected_breakdown_html = format_html_join('', '{}', ((p,) for p in parts))
         expected_breakdown_id = f"expected-breakdown-{u.id}"
@@ -1894,12 +1906,12 @@ def monthly_dashboard(request):
                 pay_url = reverse('payments_edit', args=[adv.id])
                 link_html = format_html(' <a href="{}" target="_blank" class="ms-2">View</a>', pay_url)
             except Exception:
-                link_html = format_html('')
+                link_html = ''
             if meta_html:
                 adv_items.append(format_html('<li><strong>{}</strong>: ₹{} <span class="small text-secondary">{}</span> {}</li>', date_label, amount_display, meta_html, link_html))
             else:
                 adv_items.append(format_html('<li><strong>{}</strong>: ₹{} {}</li>', date_label, amount_display, link_html))
-        advance_breakdown_html = format_html_join('', '{}', ((line,) for line in adv_items)) if adv_items else format_html('')
+        advance_breakdown_html = format_html_join('', '{}', ((line,) for line in adv_items)) if adv_items else ''
         advance_breakdown_id = f"advance-breakdown-{u.id}"
 
         # Pick joining as earliest start in month; leaving as latest end if present
@@ -1943,6 +1955,7 @@ def monthly_dashboard(request):
             'expected': expected_after_credit,
             'expected_tip': exp_tip,
             'collected': round(float(collected), 2),
+            'receipt_paid': _receipt_paid_for_month(u, pg, m_first, m_last),
             'pending': max(0.0, pending),
             'status': status,
             'status_label': status_label,
@@ -2111,6 +2124,7 @@ def monthly_dashboard(request):
                 old_dues_data[u.id] = {
                     'prev_month_expected': round(pm_expected, 2),
                     'prev_month_collected': round(pm_collected, 2),
+                    'prev_month_receipt_paid': _receipt_paid_for_month(u, pg, pm_first, pm_last),
                     'prev_month_pending': pm_pending,
                     'prev_month_label': pm_month_label,
                     'prev_month_payment_due': pm_payment_due,
@@ -4220,6 +4234,7 @@ def monthly_quick_payment(request):
             'message': f'Payment of ₹{amount:.2f} added for {u.email}.',
             'user_id': u.id,
             'is_old_dues': is_old_dues,
+            'receipt_paid': str(_receipt_paid_for_month(u, pg, (from_date_val or m_first).replace(day=1), _month_range((from_date_val or m_first).year, (from_date_val or m_first).month)[1])),
             # Overall cards
             'sum_expected': f"{totals_expected:.2f}",
             'sum_collected': f"{totals_collected:.2f}",

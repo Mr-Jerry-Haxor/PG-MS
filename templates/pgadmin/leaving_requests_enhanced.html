@@ -508,7 +508,7 @@
                             data-full-name="{{ booking.user.get_full_name }}"
                             data-leave-date="{{ booking.leaving_date|date:'M d, Y' }}"
                             data-advance-eligible="{% if booking.advance_eligible %}Yes{% else %}No{% endif %}"
-                            data-phone="{% firstof booking.user.profile.phone booking.application.whatsapp_number '' %}">
+                            data-phone="{% firstof booking.application.whatsapp_number booking.application.phone booking.user.profile.phone '' %}">
                       <i class="bi bi-check-circle me-1"></i>Confirm
                     </button>
                     <button class="btn btn-sm btn-outline-danger reject-leave-btn" data-booking-id="{{ booking.id }}">
@@ -519,7 +519,7 @@
                     <button class="btn btn-sm btn-outline-warning mt-1 show-recontinue-btn" data-booking-id="{{ booking.id }}">
                       <i class="bi bi-arrow-counterclockwise me-1"></i>Re-Continue
                     </button>
-                    {% firstof booking.user.profile.phone booking.application.whatsapp_number as whatsapp_phone %}
+                    {% firstof booking.application.whatsapp_number booking.application.phone booking.user.profile.phone as whatsapp_phone %}
                     <div class="d-flex align-items-center gap-1 mt-1">
                       {% if whatsapp_phone %}
                       <button type="button" class="btn btn-sm btn-outline-success whatsapp-leave-btn"
@@ -697,7 +697,7 @@
                     data-full-name="{{ booking.user.get_full_name }}"
                     data-leave-date="{{ booking.leaving_date|date:'M d, Y' }}"
                     data-advance-eligible="{% if booking.advance_eligible %}Yes{% else %}No{% endif %}"
-                    data-phone="{% firstof booking.user.profile.phone booking.application.whatsapp_number '' %}">
+                    data-phone="{% firstof booking.application.whatsapp_number booking.application.phone booking.user.profile.phone '' %}">
               <i class="bi bi-check-circle me-1"></i>Confirm
             </button>
             <button class="btn btn-sm btn-outline-danger reject-leave-btn" data-booking-id="{{ booking.id }}">
@@ -708,7 +708,7 @@
             <button class="btn btn-sm btn-outline-warning show-recontinue-btn" data-booking-id="{{ booking.id }}">
               <i class="bi bi-arrow-counterclockwise me-1"></i>Re-Continue
             </button>
-            {% firstof booking.user.profile.phone booking.application.whatsapp_number as whatsapp_phone %}
+            {% firstof booking.application.whatsapp_number booking.application.phone booking.user.profile.phone as whatsapp_phone %}
             <div class="d-flex align-items-center gap-1 flex-wrap">
               {% if whatsapp_phone %}
               <button type="button" class="btn btn-sm btn-outline-success whatsapp-leave-btn"
@@ -1512,7 +1512,8 @@ document.addEventListener('DOMContentLoaded', function() {
     renderWhatsappButtonState(btn, savedCount);
 
     btn.addEventListener('click', function() {
-      const rawPhone = (this.dataset.phone || '').replace(/\D/g, '');
+      let rawPhone = (this.dataset.phone || '').replace(/\D/g, '').replace(/^00/, '');
+      if (rawPhone.length === 10) rawPhone = '91' + rawPhone;
       if (!rawPhone) {
         alert('Phone number not available for this tenant.');
         return;
@@ -1553,7 +1554,8 @@ document.addEventListener('DOMContentLoaded', function() {
   if (sendConfirmWhatsappBtn) {
     sendConfirmWhatsappBtn.addEventListener('click', function() {
       const bookingId = (document.getElementById('confirmWhatsappBookingId')?.value || '').trim();
-      const rawPhone = (document.getElementById('confirmWhatsappPhone')?.value || '').replace(/\D/g, '');
+      let rawPhone = (document.getElementById('confirmWhatsappPhone')?.value || '').replace(/\D/g, '').replace(/^00/, '');
+      if (rawPhone.length === 10) rawPhone = '91' + rawPhone;
       const message = (document.getElementById('confirmWhatsappMessage')?.value || '').trim();
 
       if (!rawPhone) {

@@ -132,6 +132,30 @@ class DashboardRoleSegregationTests(TestCase):
         self.assertNotContains(response, 'Pending Bookings')
         self.assertNotContains(response, '<div class="month-title">This Month</div>', html=True)
 
+    def test_non_pg_admin_and_website_admin_do_not_see_admin_summary_cards(self):
+        for username, is_pg_user, is_website_admin in (
+            ('dashboard-non-pg-user', False, False),
+            ('dashboard-website-admin', False, True),
+        ):
+            with self.subTest(username=username):
+                user = get_user_model().objects.create_user(
+                    username=username, email=f'{username}@example.com', password='x'
+                )
+                user.profile.is_pg_user = is_pg_user
+                user.profile.is_website_admin = is_website_admin
+                user.profile.save(update_fields=['is_pg_user', 'is_website_admin'])
+                self.client.force_login(user)
+
+                response = self.client.get(reverse('dashboard'))
+
+                self.assertEqual(response.status_code, 200)
+                self.assertNotContains(response, '<span>Complaints</span>', html=True)
+                self.assertNotContains(response, 'Beds Overview')
+                self.assertNotContains(response, '<span>Bookings</span>', html=True)
+                self.assertNotContains(
+                    response, '<div class="month-title">This Month</div>', html=True
+                )
+
     def test_pg_admin_membership_hides_resident_payment_and_complaint_ui(self):
         admin = get_user_model().objects.create_user(
             username='dashboard-admin', email='admin@example.com', password='x'
@@ -150,6 +174,10 @@ class DashboardRoleSegregationTests(TestCase):
         self.assertNotContains(response, 'data-bs-target="#raiseComplaintModal"')
         self.assertNotContains(response, 'My Complaints')
         self.assertNotContains(response, 'View All Complaints')
+        self.assertContains(response, '<span>Complaints</span>', html=True)
+        self.assertContains(response, 'Beds Overview')
+        self.assertContains(response, '<span>Bookings</span>', html=True)
+        self.assertContains(response, '<div class="month-title">This Month</div>', html=True)
 
 
 @override_settings(DEBUG=False)

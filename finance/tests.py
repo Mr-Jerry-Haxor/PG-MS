@@ -3,7 +3,9 @@ from datetime import date
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
+from bookings.models import Booking, Room
 from pgadmin.models import PG, PGAdmin
 
 from .models import Expenditure, Payment, PaymentChangeLog
@@ -98,6 +100,23 @@ class FinanceRecordAttributionTests(TestCase):
 
         self.assertRedirects(response, reverse('expenditure_list'))
         self.assertEqual(Expenditure.objects.get().created_by, self.admin)
+
+    def test_monthly_dashboard_renders_when_active_booking_has_no_swaps(self):
+        room = Room.objects.create(pg=self.pg, room_no='101')
+        Booking.objects.create(
+            user=self.resident,
+            pg=self.pg,
+            room=room,
+            share_no=1,
+            status=Booking.APPROVED,
+            joining_date=timezone.localdate(),
+        )
+
+        response = self.client.get(reverse('finance_monthly'), {'pg': self.pg.pk})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="collectedNoDueCount"')
+        self.assertContains(response, 'id="collectedNoDueAmount"')
 
     def test_payment_edit_records_editor_time_and_field_changes(self):
         payment = Payment.objects.create(

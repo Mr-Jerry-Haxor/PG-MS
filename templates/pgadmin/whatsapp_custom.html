@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block content %}
+<nav class="nav nav-tabs mb-3" aria-label="WhatsApp mode"><a class="nav-link" href="?pg={{ pg.id }}">Send Group Link</a><a class="nav-link" href="?pg={{ pg.id }}&tab=custom">Send Custom Message</a></nav>
+<h1 class="h4">Custom Message · {{ pg.name }}</h1>
+<form method="post" enctype="multipart/form-data" id="customMessageForm" class="card card-body mb-3">{% csrf_token %}
+{{ form.errors }}{{ form.body_html }}<input type="hidden" name="action" value="save">
+<label id="editorLabel" class="form-label">Message</label>
+<div class="btn-toolbar mb-2" aria-label="Text formatting">
+<button type="button" class="btn btn-outline-secondary" data-command="bold"><strong>Bold</strong></button>
+<button type="button" class="btn btn-outline-secondary" data-command="italic"><em>Italic</em></button>
+<button type="button" class="btn btn-outline-secondary" data-command="strikeThrough">Strike</button>
+<button type="button" class="btn btn-outline-secondary" data-command="insertUnorderedList">List</button>
+</div>
+<div id="messageEditor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="editorLabel" class="form-control mb-3" style="min-height:150px"></div>
+<label class="form-label" for="id_image">Optional image (JPEG/PNG, up to 5 MB)</label>{{ form.image }}
+<p class="small text-secondary">Images use the configured WhatsApp Cloud API. Each save creates a new message version. Ticks count successful sends, not delivery or read receipts.</p>
+<button class="btn btn-primary mt-3">Save Custom Message</button>
+</form>
+{% if current %}<h2 class="h6">Saved {{ current.created_at }}</h2><div class="card card-body mb-3"><div>{{ current.body_html|safe }}</div>{% if current.image %}<p class="small">Image attached</p>{% endif %}</div>
+{% for row in rows %}<div class="card card-body mb-2"><div class="d-flex gap-3 align-items-center flex-wrap"><strong>{{ row.name }}</strong><span>Room {{ row.booking.room.room_no|default:'—' }} · {{ row.phone }}</span><span class="text-success" aria-label="Sent {{ row.count }} times">{% if row.count == 1 %}✓{% elif row.count > 1 %}✓✓{% else %}Unsent{% endif %} ({{ row.count }})</span>
+{% if row.phone %}{% if cloud_enabled %}<form method="post">{% csrf_token %}<input type="hidden" name="message_id" value="{{ current.id }}"><input type="hidden" name="booking_id" value="{{ row.booking.id }}"><button class="btn btn-success btn-sm" name="action" value="send">Send Custom Message</button></form>
+{% elif not current.image %}<a class="btn btn-success btn-sm" href="{{ row.url }}" target="_blank" rel="noopener">Open Custom Message</a><form method="post">{% csrf_token %}<input type="hidden" name="message_id" value="{{ current.id }}"><input type="hidden" name="booking_id" value="{{ row.booking.id }}"><button class="btn btn-outline-success btn-sm" name="action" value="manual">Confirm I Sent It</button></form>
+{% else %}<span>Enable WhatsApp Cloud API to send this image.</span>{% endif %}{% endif %}</div></div>{% empty %}<p>No tenants found.</p>{% endfor %}{% endif %}
+{{ editor_html|json_script:'editorContent' }}
+<script>
+const editor = document.getElementById('messageEditor');
+// Saved and bound HTML is sanitized on the server.
+editor.innerHTML = JSON.parse(document.getElementById('editorContent').textContent);
+document.querySelectorAll('[data-command]').forEach(button => {
+  button.addEventListener('mousedown', event => event.preventDefault());
+  button.addEventListener('click', () => { editor.focus(); document.execCommand(button.dataset.command, false, null); });
+});
+document.getElementById('customMessageForm').addEventListener('submit', () => { document.getElementById('id_body_html').value = editor.innerHTML; });
+</script>
+{% endblock %}

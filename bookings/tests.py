@@ -78,6 +78,10 @@ class PendingApplicationEditingTests(TestCase):
         response = self.client.get(reverse('pg_quick_booking', args=[self.pg.slug]))
 
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="qbSelfieWrapper" class="selfie-wrapper position-relative d-none"')
+        self.assertNotContains(response, 'id="qbBtnStartSelfie" disabled')
+        self.assertContains(response, 'Wallet-size Aadhaar/PVC card')
+        self.assertContains(response, 'back-side upload is required')
         self.assertEqual(response.context['form'].initial.get('name', ''), '')
         self.assertEqual(response.context['form'].initial.get('phone', ''), '')
         self.assertNotContains(response, 'value="Applicant"')
@@ -105,6 +109,9 @@ class BookingApplicationWorkflowTests(TestCase):
             'daywise_name': 'Short Stay Guest',
             'daywise_mobile': '9876543210',
             'daywise_emergency': '9123456780',
+            'daywise_whatsapp_number': '9876543210',
+            'daywise_father_phone': '9123456780',
+            'daywise_mother_phone': '9234567890',
             'daywise_start_date': start.isoformat(),
             'daywise_end_date': end.isoformat(),
             'daywise_start_time': start_time,
@@ -177,7 +184,11 @@ class BookingApplicationWorkflowTests(TestCase):
         response = self.client.get(reverse('application_fill', args=[booking.id]))
 
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="selfieWrapper" class="selfie-wrapper d-none"')
+        self.assertNotContains(response, 'id="btnStartSelfie" aria-label="Start camera" disabled')
         self.assertContains(response, 'PG Admin has requested you to refill/update your application')
+        self.assertContains(response, 'Wallet-size Aadhaar/PVC card')
+        self.assertContains(response, 'back-side upload is required')
 
     def test_dashboard_shows_view_and_modify_during_refill(self):
         _admin, booking, _application = self._approved_refill_application()
@@ -189,6 +200,7 @@ class BookingApplicationWorkflowTests(TestCase):
         self.assertContains(response, 'View Application')
         self.assertContains(response, f'data-bs-target="#myAppModal{booking.id}"')
         self.assertContains(response, f'id="myAppModal{booking.id}"')
+        self.assertContains(response, 'Generic wallet-size card illustration')
 
     @patch('bookings.views.send_push_to_users')
     @patch('bookings.views.send_mail')
@@ -251,6 +263,7 @@ class BookingApplicationWorkflowTests(TestCase):
         self.client.force_login(self.admin)
         response = self.client.get(reverse('pg_bookings_pending'), {'pg': self.pg.id})
         self.assertEqual(response.status_code, 200)
+        response = self.client.get(reverse('pg_bookings_pending'), {'type': 'daywise'})
         self.assertContains(response, 'Visible Pending Guest')
         self.assertContains(response, 'Room Not Assigned')
 
@@ -285,13 +298,15 @@ class BookingApplicationWorkflowTests(TestCase):
 
 
 class PendingBookingAdvancePaymentTests(TestCase):
+    daywise_payload = BookingApplicationWorkflowTests.daywise_payload
+
     def setUp(self):
         User = get_user_model()
         self.user = User.objects.create_user(username='advance-resident', email='resident@example.com')
         self.admin = User.objects.create_user(username='advance-admin', email='admin@example.com')
         self.pg = PG.objects.create(name='Advance Test PG', address='Test address')
         PGAdmin.objects.create(user=self.admin, pg=self.pg)
-        self.room = Room.objects.create(pg=self.pg, room_no='301', total_shares=1)
+        self.room = Room.objects.create(pg=self.pg, room_no='coexist', total_shares=1)
         RoomShareStatus.objects.create(room=self.room, share_no=1, status=RoomShareStatus.VACANT)
         self.client.force_login(self.admin)
 
@@ -374,8 +389,8 @@ class PendingBookingAdvancePaymentTests(TestCase):
 
     @patch('core.drive.drive_upload', return_value=('file-id', 'https://example.com/file'))
     def test_daywise_request_can_coexist_with_active_regular_booking(self, _upload):
-        room = Room.objects.create(pg=self.pg, room_no='301', total_shares=1)
-        RoomShareStatus.objects.create(room=room, share_no=1, status=RoomShareStatus.OCCUPIED)
+        room = self.room
+        RoomShareStatus.objects.filter(room=room, share_no=1).update(status=RoomShareStatus.OCCUPIED)
         Booking.objects.create(
             user=self.user, pg=self.pg, room=room, share_no=1,
             booking_type=Booking.REGULAR, status=Booking.APPROVED,

@@ -38,7 +38,11 @@
   </div>
 </div>
 
-<!-- All Bookings (Unified) -->
+<nav class="nav nav-tabs mb-3" aria-label="Booking filters">
+  <a class="nav-link {% if booking_filter == 'regular' %}active{% endif %}" href="?pg={{ pg.id }}&type=regular">All Pending Requests</a>
+  <a class="nav-link {% if booking_filter == 'advance' %}active{% endif %}" href="?pg={{ pg.id }}&type=advance">Advance bookings</a>
+  <a class="nav-link {% if booking_filter == 'daywise' %}active{% endif %}" href="?pg={{ pg.id }}&type=daywise">Day-wise bookings</a>
+</nav>
 {% if bookings %}
 <div class="bookings-grid">
   {% for b in bookings %}
@@ -70,6 +74,9 @@
           <div class="small text-faded">Requested: {{ b.created_at|date:"M d, Y g:i A" }}</div>
           {% endif %}
         </div>
+        {% if b.needs_final_confirmation %}
+        <a href="{% url 'pg_application_email_send' b.id %}" class="btn btn-sm btn-outline-primary">Remind to Complete Application</a>
+        {% endif %}
         <div class="booking-actions mt-1">
           <a href="{% url 'pg_booking_approve' b.id %}" class="btn btn-sm btn-success">
             <i class="bi bi-check-circle"></i> Approve & Assign Room
@@ -90,7 +97,7 @@
         <div class="booking-head">
           <div class="user-line fw-semibold">{{ b.user.first_name }} {{ b.user.last_name }} <span class="text-faded">({{ b.user.email }})</span></div>
           <div class="meta">
-            {% if not b.has_application or b.application.status == 'pending' %}
+            {% if b.is_advance %}
               <span class="badge-pill warn">Advance Booking</span>
             {% else %}
               <span class="badge-pill">Regular</span>
@@ -118,8 +125,11 @@
           <div class="small text-faded">WhatsApp: {{ b.application.whatsapp_number }}</div>
           {% endif %}
         </div>
+        {% if b.needs_final_confirmation %}
+        <a href="{% url 'pg_application_email_send' b.id %}" class="btn btn-sm btn-outline-primary">Remind to Complete Application</a>
+        {% endif %}
         <div class="booking-actions mt-1">
-          <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#approveModal{{ b.id }}">Approve</button>
+          <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#approveModal{{ b.id }}">{% if b.final_confirmation_due %}Final Confirmation{% elif b.reservation_confirmed_at %}Reservation Confirmed{% elif b.is_advance %}Confirm Reservation{% else %}Approve{% endif %}</button>
           <a href="{% url 'pg_booking_reject' b.id %}" class="btn btn-sm btn-outline-danger">Reject</a>
           {% if b.has_application %}
             <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#appModal{{ b.id }}">View Application</button>
@@ -140,7 +150,7 @@
               </div>
               <div class="modal-body">
                 <p class="small text-secondary mb-2">Approve booking for <strong>{{ b.user.get_full_name|default:b.user.email }}</strong> in Room {{ b.room.room_no }}, Bed {{ b.share_no }}.</p>
-                {% if b.has_application and b.application %}
+                {% if b.has_application and b.application and not b.is_advance %}
                 <div class="form-check form-switch mb-3">
                   <input class="form-check-input" type="checkbox" role="switch" id="confirmApplication{{ b.id }}" name="confirm_application" checked>
                   <label class="form-check-label" for="confirmApplication{{ b.id }}">Also mark the resident application as confirmed</label>
@@ -148,7 +158,7 @@
                 </div>
                 {% else %}
                 <div class="alert alert-warning small" role="alert">
-                  Resident application is still pending. You can approve the booking now and confirm the application later.
+                  {% if b.final_confirmation_due %}The full application must be completed before final confirmation.{% else %}Confirm the reservation now. The resident can complete the full application before final confirmation on or after joining.{% endif %}
                 </div>
                 {% endif %}
 
@@ -236,7 +246,7 @@
               </div>
               <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="submit" class="btn btn-success">Approve Booking</button>
+                <button type="submit" class="btn btn-success">{% if b.final_confirmation_due %}Final Confirmation{% else %}Confirm Booking{% endif %}</button>
               </div>
             </form>
           </div>

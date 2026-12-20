@@ -113,6 +113,10 @@ def sync_room_share_statuses(pg=None):
         active_candidates = []  # Bookings that could be the current occupant
         
         for booking in all_bookings:
+            if booking.needs_final_confirmation:
+                if not future_booking:
+                    future_booking = booking
+                continue
             joining_date = booking.joining_date or booking.start_date
             leaving_date = booking.leaving_date
 

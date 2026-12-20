@@ -2,6 +2,7 @@
 {% block title %}Quick Booking • {{ pg.name }}{% endblock %}
 
 {% block content %}
+{% if contact_errors %}<div class="alert alert-danger" role="alert">Please correct the contact numbers in your {{ quick_type }} booking. {% for field, error in contact_errors.items %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
 <h1 class="h4 mb-3">Book a Room — {{ pg.name }}</h1>
 
 <!-- Display Errors -->
@@ -99,11 +100,19 @@
             <label class="form-label">Mobile Number <span class="text-danger">*</span></label>
             <input type="tel" class="form-control" name="daywise_mobile" pattern="[0-9]{10}" data-daywise-required="true">
           </div>
-          
-          <div class="col-md-6">
-            <label class="form-label">Emergency Contact Number <span class="text-danger">*</span></label>
-            <input type="tel" class="form-control" name="daywise_emergency" pattern="[0-9]{10}" data-daywise-required="true">
+          <div class="col-md-6"><label class="form-label">WhatsApp Number</label>
+            <input type="tel" class="form-control" name="daywise_whatsapp_number" pattern="\+?[0-9]{10,15}" data-daywise-required="true">
+            {% if quick_type == "daywise" %}<div class="text-danger small">{{ contact_errors.whatsapp_number }}</div>{% endif %}
           </div>
+          <div class="col-md-6"><label class="form-label">Father’s Contact Number</label>
+            <input type="tel" class="form-control" name="daywise_father_phone" pattern="\+?[0-9]{10,15}" data-daywise-required="true">
+            {% if quick_type == "daywise" %}<div class="text-danger small">{{ contact_errors.father_phone }}</div>{% endif %}
+          </div>
+          <div class="col-md-6"><label class="form-label">Mother’s Contact Number</label>
+            <input type="tel" class="form-control" name="daywise_mother_phone" pattern="\+?[0-9]{10,15}" data-daywise-required="true">
+            {% if quick_type == "daywise" %}<div class="text-danger small">{{ contact_errors.mother_phone }}</div>{% endif %}
+          </div>
+
           
           <div class="col-md-6">
             <label class="form-label">Selfie <span class="text-danger">*</span></label>
@@ -135,16 +144,16 @@
           </div>
           
           <div class="col-12">
-            <label class="form-label">Aadhaar Document <span class="text-danger">*</span></label>
+            {% include 'bookings/_aadhaar_upload_guide.html' %}
+            <label class="form-label">Aadhaar Document 1 (front/full document) <span class="text-danger">*</span></label>
             <input type="file" class="form-control" name="daywise_aadhaar1" accept="image/*,.pdf" data-daywise-required="true">
-            <small class="form-text text-muted">Upload first image(front side) or PDF</small>
+            <small class="form-text text-muted">For a wallet-size card, upload its front. For a full-page letter or PDF, upload the complete document.</small>
           </div>
           
           <div class="col-12">
-            <label class="form-label">Aadhaar Document 2</label>
-            <small class="form-text text-muted">(Optional when complete aadhar uploaded in Document 1)</small>
+            <label class="form-label">Aadhaar Document 2 (back side)</label>
             <input type="file" class="form-control" name="daywise_aadhaar2" accept="image/*">
-            <small class="form-text text-muted">Upload second image(back side),if not using PDF</small>
+            <small class="form-text text-muted">Required for a wallet-size card; not needed if Document 1 contains the complete letter/PDF.</small>
           </div>
           
           <div class="col-md-6">
@@ -235,6 +244,18 @@
           <div class="col-md-6">
             <label class="form-label">Phone Number <span class="text-danger">*</span></label>
             <input type="tel" class="form-control" name="future_phone" pattern="[0-9]{10}" data-future-required="true">
+          </div>
+          <div class="col-md-6"><label class="form-label">WhatsApp Number</label>
+            <input type="tel" class="form-control" name="future_whatsapp_number" pattern="\+?[0-9]{10,15}" >
+            {% if quick_type == "future" %}<div class="text-danger small">{{ contact_errors.whatsapp_number }}</div>{% endif %}
+          </div>
+          <div class="col-md-6"><label class="form-label">Father’s Contact Number</label>
+            <input type="tel" class="form-control" name="future_father_phone" pattern="\+?[0-9]{10,15}" >
+            {% if quick_type == "future" %}<div class="text-danger small">{{ contact_errors.father_phone }}</div>{% endif %}
+          </div>
+          <div class="col-md-6"><label class="form-label">Mother’s Contact Number</label>
+            <input type="tel" class="form-control" name="future_mother_phone" pattern="\+?[0-9]{10,15}" >
+            {% if quick_type == "future" %}<div class="text-danger small">{{ contact_errors.mother_phone }}</div>{% endif %}
           </div>
           
           <div class="col-12">
@@ -876,4 +897,15 @@ function loadFutureShares(roomId) {
   });
 }
 </script>
+{% if submitted %}{{ submitted|json_script:'submittedContacts' }}
+<script>
+const submittedBooking = JSON.parse(document.getElementById('submittedContacts').textContent);
+Object.entries(submittedBooking).forEach(([name,value]) => {
+  if (!name.startsWith('daywise_') && !name.startsWith('future_')) return;
+  if (name.includes('selfie')) return;
+  const input = document.querySelector('[name="' + name + '"]');
+  if (input && input.type !== 'file') input.value = value;
+});
+</script>{% endif %}
+{% include 'bookings/_contact_validation.html' %}
 {% endblock %}

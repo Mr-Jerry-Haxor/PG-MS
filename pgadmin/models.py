@@ -505,3 +505,21 @@ class OldTenant(TimeStampedModel):
 		if self.joining_date and self.leaving_date:
 			return (self.leaving_date - self.joining_date).days
 		return None
+
+
+class CustomWhatsAppMessage(TimeStampedModel):
+    pg = models.ForeignKey(PG, on_delete=models.CASCADE, related_name='custom_whatsapp_messages')
+    body_html = models.TextField()
+    text = models.TextField()
+    image = models.ImageField(upload_to='whatsapp/custom/%Y/%m/', blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+
+
+class CustomWhatsAppSend(TimeStampedModel):
+    message = models.ForeignKey(CustomWhatsAppMessage, on_delete=models.CASCADE, related_name='sends')
+    booking = models.ForeignKey('bookings.Booking', on_delete=models.CASCADE)
+    by_user = models.ForeignKey(get_user_model(), null=True, on_delete=models.SET_NULL)
+    provider_message = models.ForeignKey(WhatsAppMessage, null=True, blank=True, on_delete=models.SET_NULL)
+    method = models.CharField(max_length=10, choices=[('cloud', 'Cloud API'), ('manual', 'Manually confirmed')])
